@@ -53,6 +53,7 @@ Arcade.register({
       if (s.beatN % every === 0 && body.present) spawn(api, body, diff);
     }
     s.pulse = Math.max(0, s.pulse - dt * 4);
+    s.coachT = Math.max(0, (s.coachT || 0) - dt);
 
     for (const tg of s.targets) {
       if (tg.state !== 'live') { tg.fade += dt; continue; }
@@ -67,7 +68,8 @@ Arcade.register({
         const mult = 1 + Math.floor(s.combo / 5);
         api.addScore(10 * mult, tg.x, tg.y, '#7CFF8A'); api.sfx('hit'); api.burst(tg.x, tg.y, tg.color, 16);
         if (s.combo % 10 === 0) { api.floatText(`🔥 Combo ${s.combo}`, api.w / 2, api.h * 0.3, '#ffe66d'); api.sfx('combo'); }
-      } else if (tg.age > tg.life) { tg.state = 'miss'; s.combo = 0; }
+        if (s.combo % 5 === 0) { s.coachSay = api.pick(['Great job!', 'Super!', 'Keep going!', 'Wow!', 'You rock!']); s.coachT = 1.4; }
+      } else if (tg.age > tg.life) { tg.state = 'miss'; s.combo = 0; s.coachSay = 'You can do it!'; s.coachT = 1.1; }
     }
     s.targets = s.targets.filter((t) => t.state === 'live' || t.fade < 0.35);
     s.bestCombo = Math.max(s.bestCombo, s.combo);
@@ -106,6 +108,16 @@ Arcade.register({
       g.fillText(tg.kind === 'knee' ? '🦵' : '👊', tg.x, tg.y + 2);
     }
     g.restore(); g.globalAlpha = 1;
+    // Coach Bunny bounces to the beat
+    const cx = W * 0.9, cy = H * 0.9 - s.pulse * H * 0.03;
+    g.save(); g.font = api.emojiFont(H * 0.16); g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillText('🐰', cx, cy + H * 0.08);
+    g.font = api.font(H * 0.022, 800); g.fillStyle = '#fff'; g.fillText('Coach Bunny', cx, H * 0.99);
+    if (s.coachT > 0) {
+      g.font = api.font(H * 0.035, 900); const tw = g.measureText(s.coachSay).width + 30;
+      g.fillStyle = '#fff'; api.roundRect(g, cx - tw + 20, cy - H * 0.22, tw, H * 0.06, 14); g.fill();
+      g.fillStyle = '#e63946'; g.textBaseline = 'middle'; g.fillText(s.coachSay, cx - tw / 2 + 20, cy - H * 0.19);
+    }
+    g.restore();
   },
 
   summary(api) { return `${api.state.moves} moves · best combo ${api.state.bestCombo}`; },

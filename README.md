@@ -42,7 +42,21 @@ If the phone or TV drops, it reconnects automatically and the game pauses until 
 On the TV, use the remote's arrows and Select on menus, or just hover a hand. The **T** key opens the pairing screen
 from webcam mode.
 
-**Included games:** Fruit Slash · Cardio Blast · Hop & Duck · Bubble Pop (also the template for new games)
+**Included games**
+
+| Game | How you play | Players |
+|---|---|---|
+| 🍉 Fruit Slash | You're a cartoon ninja. Swing your arms fast and the ninja's swords cut the fruit. Avoid bombs. | 1–2 |
+| 🔥 Cardio Blast | Punch targets, lift knees into green circles, squat and jump on cue. Coach Bunny cheers you on. | 1 (+ helper hands) |
+| 🦘 Hop & Duck | The kangaroo copies you: jump over low bars, duck under high ones. 3 lives. | 1 |
+| 🫧 Bubble Pop | Pop bubbles with your hands while Freddy the frog hops along. Also the template for new games. | 1–2 |
+| 🏃 100 m Sprint | Jog in place to run: faster knees = faster bunny. Solo races the ghost of your best time; 2 players race each other. | 1–2 |
+| 🏅 100 m Hurdles | Jog to run, jump over each hurdle. Miss one and you stumble. | 1–2 |
+| 🏎️ Turbo Racer | Hold an invisible steering wheel and turn it. Collect coins, dodge animal drivers. | 1 |
+| 🚴 Bike Rush | Jog in place to pedal, lean left/right to steer. | 1 |
+| 🎳 Bowling | Lean to aim, then swing your arm down and forward to bowl. 5 frames, real scoring; 2 players take turns as Bear and Tiger. | 1–2 |
+
+On menus, **raise** a hand and hold it over a tile; hands resting at your sides never press anything.
 
 ---
 
@@ -73,7 +87,7 @@ Hop & Duck and the knee targets work best when the camera can see you from head 
 The first launch needs internet, because the body-tracking library (~10 MB) downloads from a CDN; after that the browser caches it.
 
 **Testing without a camera:** open `index.html?mouse=1`. The mouse becomes your right hand,
-Shift makes it both hands, ↑ = jump, ↓ = duck, K / L = raise knees.
+Shift makes it both hands, ↑ = jump, ↓ = duck, ← / → = lean, J = jog in place, K / L = raise knees.
 
 ### Keys
 `F` fullscreen · `V` camera view (full / small / hidden) · `S` skeleton on/off · `C` switch camera ·
@@ -112,6 +126,9 @@ Arcade.register({
 });
 ```
 
+Games can also set `lowerIsBetter: true` and `formatScore(v)` for time-based scores, and `showSkeleton: false`
+when they draw their own character. `api.bodies[0|1]` gives each player, and `body.run` (0–1) says how fast someone is jogging in place.
+
 Useful body signals: `api.hands()` (position and speed of every visible hand, including player 2's, each with a `player` index), `body.pts.leftKnee` etc.,
 `body.jumping`, `body.ducking`, and `body.torso` (scale targets to it so they fit kids and adults).
 
@@ -131,6 +148,8 @@ At the top of `engine.js`, in `CONFIG`:
   **Arm reach** on the phone (Normal / Easier / Easiest), add `&reach=1.3` to the TV address, or press `[` / `]`
   on a keyboard. Add `&frame=0` to turn auto-framing off.
 - `hoverSelectTime`: how long to hold a hand over a button to press it.
+- `runSensitivity`: how hard you have to jog for full speed in Sprint, Hurdles and Bike Rush (higher = easier).
+  You can also add `&run=1.5` to the TV address.
 - `model`: `'lite'` (fast) or `'full'` (more accurate, needs a faster machine). You can also add `?model=full` to the URL.
 
 In Fruit Slash, `minSpeed` sets how hard you have to swipe.

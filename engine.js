@@ -22,6 +22,7 @@ const CONFIG = {
   jumpThreshold: 0.15,     // hips must rise this fraction of torso length to count as a jump
   duckThreshold: 0.35,     // shoulders must drop this fraction of torso length to count as a duck
   absentPauseAfter: 1.2,   // auto-pause when nobody is visible for this many seconds
+  runSensitivity: +(params.get('run') || 1),   // jogging: >1 = less effort needed for full speed
   players: +(params.get('players') || 1),   // webcam mode: how many people to track (1 or 2). Phone mode: set on the phone.
   // Phone-camera pairing. The public PeerJS server is only used for the handshake;
   // pose data then flows phone -> TV directly over your Wi-Fi.
@@ -150,6 +151,7 @@ function makeBody(index) {
     shoulderMid: null, hipMid: null, torso: 0,
     baseline: null,          // {shoulderY, hipY, torso} — your "standing normally" pose
     jumping: false, ducking: false, lastJump: -99, lastDuck: -99,
+    run: 0, runRaw: 0,
     absentFor: 0, _jumpHeld: 0, _duckHeld: 0,
   };
 }
@@ -160,7 +162,7 @@ function setMode(m) { for (const b of bodies) { b.mode = m; b.baseline = null; b
 function mid(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 
 function updateBody(b, points, dt, t) {
-  if (!points) { b.present = false; b.absentFor += dt; b.jumping = b.ducking = false; return; }
+  if (!points) { b.present = false; b.absentFor += dt; b.jumping = b.ducking = false; b.run = 0; b.runRaw = 0; return; }
   const wasPresent = b.present;
   b.present = true; b.absentFor = 0;
   // Virtual "hand" points a little beyond the wrist (closer to where your fist really is)
@@ -188,6 +190,24 @@ function updateBody(b, points, dt, t) {
   const hipsOk = (b.pts.leftHip.vis + b.pts.rightHip.vis) / 2 > 0.4;
   b.torso = hipsOk ? U.dist(b.shoulderMid, b.hipMid) : U.dist(b.pts.leftShoulder, b.pts.rightShoulder) * 1.35;
   updatePosture(b, dt, t);
+  updateRun(b, dt);
+}
+
+// Jogging in place: how fast the knees/ankles pump up and down relative to the hips (or arms, if legs are out of view).
+// b.run = 0 (standing still) .. 1 (sprinting in place)
+function updateRun(b, dt) {
+  const T = Math.max((b.baseline && b.baseline.torso) || b.torso, 10);
+  const hv = ((b.vel.leftHip ? b.vel.leftHip.y : 0) + (b.vel.rightHip ? b.vel.rightHip.y : 0)) / 2;
+  let e = 0, n = 0;
+  for (const k of ['leftKnee', 'rightKnee', 'leftAnkle', 'rightAnkle']) {
+    const p = b.pts[k];
+    if (p && (b.mode === 'mouse' || p.vis > 0.5)) { e += Math.abs(b.vel[k].y - hv); n++; }
+  }
+  let energy;
+  if (n >= 2) energy = e / n / T;
+  else energy = 0.6 * (Math.abs(b.vel.leftWrist.y - hv) + Math.abs(b.vel.rightWrist.y - hv)) / 2 / T;   // arm pumping
+  b.runRaw = (b.runRaw || 0) + (energy - (b.runRaw || 0)) * Math.min(1, dt / 0.35);
+  b.run = U.clamp((b.runRaw - 0.4) / (2.2 / CONFIG.runSensitivity), 0, 1);
 }
 
 function updatePosture(b, dt, t) {
@@ -508,12 +528,14 @@ function fakePoints() {
   const up = keys.has('ArrowUp') ? -0.45 * T : 0;
   const dn = keys.has('ArrowDown') ? 0.7 * T : 0;
   const P = (x, y) => ({ x, y, vis: 1 });
-  const lk = keys.has('k') || keys.has('K'), rk = keys.has('l') || keys.has('L');
+  let lk = keys.has('k') || keys.has('K'), rk = keys.has('l') || keys.has('L');
+  if (keys.has('j') || keys.has('J')) { const ph = Math.sin(performance.now() / 1000 * 2 * Math.PI * 2.8); lk = ph > 0.3; rk = ph < -0.3; }
+  const lean = (keys.has('ArrowLeft') ? -0.25 : 0) + (keys.has('ArrowRight') ? 0.25 : 0);
   const rw = P(mouse.x, mouse.y);
   const lw = mouse.shift ? P(mouse.x, mouse.y) : P(cx - 0.6 * T, sy + 0.95 * T + dn + up);
   return {
     nose: P(cx, sy - 0.55 * T + dn + up), leftEye: P(cx - 0.08 * T, sy - 0.62 * T + dn + up), rightEye: P(cx + 0.08 * T, sy - 0.62 * T + dn + up),
-    leftShoulder: P(cx - 0.4 * T, sy + dn + up), rightShoulder: P(cx + 0.4 * T, sy + dn + up),
+    leftShoulder: P(cx - 0.4 * T + lean * T, sy + dn + up + lean * 0.3 * T), rightShoulder: P(cx + 0.4 * T + lean * T, sy + dn + up - lean * 0.3 * T),
     leftElbow: P((cx - 0.4 * T + lw.x) / 2 - 0.1 * T, (sy + dn + up + lw.y) / 2), rightElbow: P((cx + 0.4 * T + rw.x) / 2 + 0.1 * T, (sy + dn + up + rw.y) / 2),
     leftWrist: lw, rightWrist: rw, leftIndex: lw, rightIndex: rw,
     leftHip: P(cx - 0.25 * T, sy + T + dn * 0.6 + up), rightHip: P(cx + 0.25 * T, sy + T + dn * 0.6 + up),
@@ -582,6 +604,8 @@ const api = {
   get body() { return body; },
   get bodies() { return bodies; },               // [player1, player2] — check .present
   get lowQuality() { return S.lowRes; },
+  get best() { return S.game ? S.best[S.game.id] || 0 : 0; },   // this game's saved best score
+  get players() { return bodies.filter((b) => b.present).length; },
   elapsed: 0, score: 0, status: '', state: {}, config: CONFIG,
   hands,
   addScore(n, x, y, color) { api.score = Math.max(0, api.score + n); if (x != null) floatText((n > 0 ? '+' : '') + n, x, y, color || (n >= 0 ? '#fff' : '#ff6b6b')); },
@@ -603,11 +627,17 @@ function startGame(def) {
   safe(() => def.setup && def.setup(api));
   Sfx.play('select');
 }
+function fmtScore(def, v) { return def && def.formatScore ? safe(() => def.formatScore(v)) : String(v); }
+function isBetter(def, v, prev) {
+  if (!v) return false;
+  if (!prev) return true;
+  return def.lowerIsBetter ? v < prev : v > prev;
+}
 function endGame() {
   if (S.scene !== 'playing') return;
-  const id = S.game.id, prev = S.best[id] || 0;
-  S.lastResult = { score: api.score, best: Math.max(prev, api.score), isBest: api.score > prev && api.score > 0, extra: (S.game.summary && safe(() => S.game.summary(api))) || '' };
-  if (api.score > prev) { S.best[id] = api.score; saveBest(); }
+  const id = S.game.id, prev = S.best[id] || 0, better = isBetter(S.game, api.score, prev);
+  S.lastResult = { score: api.score, best: better ? api.score : prev, isBest: better, extra: (S.game.summary && safe(() => S.game.summary(api))) || '' };
+  if (better && !S.game.noBestFor?.(api)) { S.best[id] = api.score; saveBest(); }
   S.scene = 'results'; S.resultsT = 0; S.hover = {};
   Sfx.play('end');
 }
@@ -615,11 +645,11 @@ function goMenu() { S.scene = 'menu'; S.game = null; S.hover = {}; S.paused = fa
 
 // hover-to-press buttons (work with hands, mouse click, or keyboard)
 function menuButtons() {
-  const n = games.length, cols = Math.min(Math.max(n, 1), 4), rows = Math.ceil(n / cols);
+  const n = games.length, cols = Math.min(Math.max(n, 1), n > 8 ? 5 : 4), rows = Math.ceil(n / cols);
   const gap = W * 0.025;
   const tw = Math.min((W * 0.86 - gap * (cols - 1)) / cols, H * 0.4);
-  const th = Math.min(tw * 0.95, (H * 0.62 - gap * (rows - 1)) / rows);
-  const x0 = (W - (cols * tw + (cols - 1) * gap)) / 2, y0 = H * 0.25;
+  const th = Math.min(tw * 0.95, (H * 0.52 - gap * (rows - 1)) / rows);
+  const x0 = (W - (cols * tw + (cols - 1) * gap)) / 2, y0 = H * 0.23;
   return games.map((gm, i) => ({ id: 'g:' + gm.id, x: x0 + (i % cols) * (tw + gap), y: y0 + Math.floor(i / cols) * (th + gap), w: tw, h: th, game: gm, focus: i === S.menuFocus, onSelect: () => startGame(gm) }));
 }
 function resultButtons() {
@@ -642,8 +672,17 @@ function currentButtons() {
   if (S.scene === 'playing' && S.paused) return pauseButtons();
   return [];
 }
+// Only a RAISED hand presses buttons, so hands resting at your sides never start things by accident
+function pointerHands() {
+  return hands().filter((h) => {
+    const b = bodies[h.player];
+    if (b.mode === 'mouse') return h.name === 'rightHand' || mouse.shift;
+    const hipY = b.hipMid ? b.hipMid.y : b.shoulderMid.y + b.torso;
+    return h.y < hipY - 0.15 * b.torso;
+  });
+}
 function updateButtons(btns, dt) {
-  const hs = hands();
+  const hs = pointerHands();
   for (const b of btns) {
     const over = hs.some((p) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
     const v = S.hover[b.id] || 0;
@@ -704,7 +743,10 @@ function drawPip() {
   g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = 2; U.roundRect(g, x, y, pw, ph, 12); g.stroke();
 }
 const HAND_COLORS = [['255,105,180', '0,220,255'], ['255,200,0', '120,255,120']];
-function drawSkeleton() { for (const b of bodies) drawOneSkeleton(b); }
+function drawSkeleton() {
+  if (S.scene === 'playing' && S.game && S.game.showSkeleton === false) return;
+  for (const b of bodies) drawOneSkeleton(b);
+}
 function drawOneSkeleton(body) {
   if (!body.present) return;
   if (S.skeleton) {
@@ -719,14 +761,18 @@ function drawOneSkeleton(body) {
     g.restore();
   }
   if (S.scene !== 'playing' || !S.game || S.game.showHands !== false) {
+    const uiScene = S.scene === 'menu' || S.scene === 'results' || S.paused;
+    const active = uiScene ? new Set(pointerHands().map((x) => x.player + x.name)) : null;
     for (const h of hands().filter((x) => x.player === body.index)) {
       const col = HAND_COLORS[body.index][h.name === 'leftHand' ? 0 : 1];
+      g.globalAlpha = !active || active.has(h.player + h.name) ? 1 : 0.3;   // resting hands are faded on menus
       const r = Math.max(14, H * 0.025);
       const grd = g.createRadialGradient(h.x, h.y, 0, h.x, h.y, r * 2.2);
       grd.addColorStop(0, `rgba(${col},0.9)`); grd.addColorStop(1, `rgba(${col},0)`);
       g.fillStyle = grd; g.beginPath(); g.arc(h.x, h.y, r * 2.2, 0, Math.PI * 2); g.fill();
       g.fillStyle = '#fff'; g.beginPath(); g.arc(h.x, h.y, r * 0.45, 0, Math.PI * 2); g.fill();
     }
+    g.globalAlpha = 1;
   }
 }
 function drawButton(b, opts = {}) {
@@ -746,7 +792,7 @@ function drawButton(b, opts = {}) {
     g.font = U.font(b.h * 0.055, 500); g.fillStyle = 'rgba(255,255,255,0.75)';
     wrapText(b.game.blurb || '', b.x + b.w / 2, b.y + b.h * 0.72, b.w * 0.86, b.h * 0.07, 2);
     const best = S.best[b.game.id];
-    if (best) { g.fillStyle = '#ffe66d'; g.font = U.font(b.h * 0.06, 700); g.fillText('Best ' + best, b.x + b.w / 2, b.y + b.h * 0.91); }
+    if (best) { g.fillStyle = '#ffe66d'; g.font = U.font(b.h * 0.06, 700); g.fillText('Best ' + fmtScore(b.game, best), b.x + b.w / 2, b.y + b.h * 0.91); }
   } else {
     g.font = U.emojiFont(b.h * 0.32); g.fillText(b.icon || '', b.x + b.w / 2, b.y + b.h * 0.36);
     g.font = U.font(b.h * 0.15, 800); g.fillText(b.label, b.x + b.w / 2, b.y + b.h * 0.75);
@@ -776,7 +822,7 @@ function drawMenu() {
   grd.addColorStop(0, '#ff6ec7'); grd.addColorStop(1, '#00e0ff');
   g.font = U.font(H * 0.085, 900); g.fillStyle = grd; g.fillText('HOME ARCADE', W / 2, H * 0.1);
   g.font = U.font(H * 0.03, 500); g.fillStyle = 'rgba(255,255,255,0.8)';
-  g.fillText(body.mode !== 'mouse' ? (body.present ? 'Hold a hand over a game to start' : 'Step back until your whole upper body is on screen') : 'Mouse mode: move over a game (or click / press 1-9)', W / 2, H * 0.18);
+  g.fillText(body.mode !== 'mouse' ? (body.present ? 'Raise a hand and hold it over a game' : 'Step back until your whole upper body is on screen') : 'Mouse mode: move over a game (or click / press 1-9)', W / 2, H * 0.18);
   g.restore();
   for (const b of menuButtons()) drawButton(b);
   g.save(); g.textAlign = 'center'; g.font = U.font(H * 0.02, 500); g.fillStyle = 'rgba(255,255,255,0.5)';
@@ -787,7 +833,7 @@ function drawMenu() {
 function drawHud() {
   g.save(); g.textBaseline = 'top';
   g.font = U.font(H * 0.06, 900); g.fillStyle = '#fff'; g.textAlign = 'left';
-  g.fillText(api.score, W * 0.03, H * 0.03);
+  if (S.game.showScore !== false) g.fillText(fmtScore(S.game, api.score), W * 0.03, H * 0.03);
   if (S.game.duration) {
     const left = Math.max(0, Math.ceil(S.game.duration - api.elapsed));
     g.textAlign = 'right'; g.fillStyle = left <= 5 ? '#ff6b6b' : '#fff';
@@ -812,9 +858,9 @@ function drawResults() {
   g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(0, 0, W, H);
   const r = S.lastResult;
   bigText(S.game.title, H * 0.12, H * 0.06, 'rgba(255,255,255,0.85)', 700);
-  bigText(String(r.score), H * 0.38, H * 0.2, '#fff');
+  bigText(r.score ? fmtScore(S.game, r.score) : '—', H * 0.38, H * 0.2, '#fff');
   if (r.isBest) bigText('🏆 NEW BEST!', H * 0.55, H * 0.06, '#ffe66d');
-  else bigText('Best ' + r.best, H * 0.55, H * 0.045, 'rgba(255,255,255,0.75)', 600);
+  else if (r.best) bigText('Best ' + fmtScore(S.game, r.best), H * 0.55, H * 0.045, 'rgba(255,255,255,0.75)', 600);
   if (r.extra) bigText(r.extra, H * 0.65, H * 0.035, '#9ff', 600);
   for (const b of resultButtons()) drawButton(b);
 }
@@ -914,7 +960,7 @@ function tick(now) {
 
 async function start() {
   resize();
-  mouse.x = W / 2; mouse.y = H / 2;
+  mouse.x = W / 2; mouse.y = H * 0.97;
   requestAnimationFrame(frame);
   if (!games.length) { S.msg = 'No games registered — check the <script> tags in index.html'; return; }
   if (params.has('tv') || params.has('phone')) { startPhoneLink(); return; }

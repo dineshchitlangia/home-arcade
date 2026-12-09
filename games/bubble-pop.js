@@ -67,15 +67,21 @@ Arcade.register({
         if (!b.popped && api.dist(hand, { x: b.x + Math.sin(b.wob) * 20, y: b.y }) < b.r + 20) {
           b.popped = true;
           api.addScore(b.gold ? 5 : 1, b.x, b.y, b.gold ? '#ffe66d' : '#fff');
-          api.sfx('pop');
+          api.sfx('pop'); s.frogHop = 1;
           api.burst(b.x, b.y, b.gold ? '#ffd700' : `hsl(${b.hue},90%,70%)`, 12);
         }
       }
     }
     s.bubbles = s.bubbles.filter((b) => !b.popped && b.y > -100);
+    s.frogHop = Math.max(0, (s.frogHop || 0) - dt * 3);
   },
 
   draw(api, g) {
+    // Freddy the frog hops every time you pop a bubble
+    const hop = Math.sin((api.state.frogHop || 0) * Math.PI) * api.h * 0.08;
+    g.font = api.emojiFont(api.h * 0.14); g.textAlign = 'center'; g.textBaseline = 'bottom';
+    g.fillText('🐸', api.w * 0.1, api.h * 0.99 - hop);
+    g.textBaseline = 'alphabetic';
     for (const b of api.state.bubbles) {
       const x = b.x + Math.sin(b.wob) * 20;
       const grd = g.createRadialGradient(x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.1, x, b.y, b.r);

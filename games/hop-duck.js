@@ -7,10 +7,11 @@ Arcade.register({
   howTo: 'Orange bar = JUMP. Blue beam = DUCK (bend your knees). Stand where your whole body is visible if you can.',
   duration: 90,
   calibrate: true,     // engine learns your normal standing height during the countdown
+  showSkeleton: false, // the kangaroo is you!
 
   setup(api) {
     const s = api.state;
-    s.obs = []; s.spawnIn = 1.5; s.lives = 3; s.streak = 0; s.cleared = 0; s.scroll = 0;
+    s.obs = []; s.spawnIn = 1.5; s.lives = 3; s.streak = 0; s.cleared = 0; s.scroll = 0; s.kH = 0; s.kSquash = 1; s.ouch = 0;
   },
 
   update(api, body, dt) {
@@ -37,7 +38,7 @@ Arcade.register({
           api.sfx('hit');
           if (s.streak % 5 === 0) { api.floatText(`${s.streak} in a row!`, api.w / 2, api.h * 0.4, '#ffe66d'); api.sfx('combo'); }
         } else {
-          s.lives--; s.streak = 0; o.result = 'miss';
+          s.lives--; s.streak = 0; o.result = 'miss'; s.ouch = 0.8;
           api.sfx('bad'); api.flash('rgba(255,50,50,0.4)'); api.shake(20);
           api.floatText(o.type === 'jump' ? 'Jump!' : 'Duck!', api.w / 2, api.h * 0.5, '#ff6b6b');
           if (s.lives <= 0) { api.end(); return; }
@@ -45,6 +46,10 @@ Arcade.register({
       }
     }
     s.obs = s.obs.filter((o) => o.z > -0.3);
+    // kangaroo copies the player: jump = hop up, duck = squash down
+    s.kH += ((body.jumping || api.now - body.lastJump < 0.25 ? 1 : 0) - s.kH) * Math.min(1, dt * 12);
+    s.kSquash += ((body.ducking ? 0.55 : 1) - s.kSquash) * Math.min(1, dt * 12);
+    s.ouch = Math.max(0, s.ouch - dt);
     api.status = '❤️'.repeat(Math.max(0, s.lives)) + '🖤'.repeat(3 - Math.max(0, s.lives));
   },
 
@@ -97,6 +102,14 @@ Arcade.register({
       hopDuckLabel(g, api, next.type === 'jump' ? 'JUMP!' : 'DUCK!', W / 2, H * 0.18, H * 0.11 * pulse, next.type === 'jump' ? '#ff9f1c' : '#2ec4ff');
     }
 
+    // the kangaroo (you)
+    {
+      const kx = W / 2, ky = H * 0.97 - s.kH * H * 0.28, size = H * 0.3;
+      g.save(); g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(kx, H * 0.97, size * 0.3 * (1 - s.kH * 0.4), size * 0.05, 0, 0, Math.PI * 2); g.fill();
+      g.translate(kx, ky); g.scale(1, s.kSquash); g.font = api.emojiFont(size); g.textAlign = 'center'; g.textBaseline = 'bottom';
+      g.fillText('🦘', 0, 0); g.restore();
+      if (s.ouch > 0) { g.font = api.emojiFont(H * 0.07); g.textAlign = 'center'; g.fillText('💫', kx, ky - size * s.kSquash - 10); }
+    }
     // what the camera thinks you're doing
     const st = !body.present ? '…' : body.jumping ? '⬆ JUMPING' : body.ducking ? '⬇ DUCKING' : '● READY';
     g.save(); g.font = api.font(H * 0.03, 800); g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,0.8)';
