@@ -198,13 +198,13 @@ const fmt = (cs) => (cs / 100).toFixed(2) + ' s';
 Arcade.register({
   id: 'sprint', title: '100 m Sprint', emoji: '🏃', blurb: 'Jog in place to run! Race your ghost, or a friend.',
   howTo: 'Jog on the spot — pump your knees fast to sprint. 1 player races the ghost of your best time; with 2 players in view, you race each other.',
-  calibrate: true, showSkeleton: false, showScore: false, lowerIsBetter: true, formatScore: fmt,
+  calibrate: true, showSkeleton: false, showScore: false, lowerIsBetter: true, formatScore: fmt, music: 'sports',
   ...makeTrack(false),
 });
 Arcade.register({
   id: 'hurdles', title: '100 m Hurdles', emoji: '🏅', blurb: 'Jog to run and JUMP over the hurdles!',
   howTo: 'Jog on the spot to run. Jump just before each hurdle — miss and you stumble. 2 players in view race each other.',
-  calibrate: true, showSkeleton: false, showScore: false, lowerIsBetter: true, formatScore: fmt,
+  calibrate: true, showSkeleton: false, showScore: false, lowerIsBetter: true, formatScore: fmt, music: 'sports',
   ...makeTrack(true),
 });
 const U = { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) };

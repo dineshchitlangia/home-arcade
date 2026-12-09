@@ -129,6 +129,98 @@ const Sfx = {
   },
 };
 
+// ---------------------------------------------------------------- background music (generated live, no files)
+// Each style: tempo, a 4-bar chord loop, drum + bass patterns (16 steps per bar) and an auto-composed melody.
+// Games pick a style with `music: 'race'` etc. Toggle with the 🎵 button on the menu or the N key.
+const MUSIC_STYLES = {
+  menu:    { bpm: 100, chords: [[48, 'M'], [45, 'm'], [41, 'M'], [43, 'M']], kick: 'x.......x.......', snare: '................', hat: '..x...x...x...x.', bass: 'x.....x.x.......', lead: 'triangle', density: 0.35, arp: true, seed: 3 },
+  arcade:  { bpm: 128, chords: [[48, 'M'], [43, 'M'], [45, 'm'], [41, 'M']], kick: 'x...x...x...x...', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.', bass: 'x.x.x.x.x.x.x.x.', lead: 'square', density: 0.5, seed: 7 },
+  chill:   { bpm: 92,  chords: [[41, 'M'], [48, 'M'], [50, 'm'], [46, 'M']], kick: 'x.........x.....', snare: '................', hat: '....x.......x...', bass: 'x.......x.......', lead: 'sine', density: 0.4, arp: true, seed: 11 },
+  workout: { bpm: 112, chords: [[45, 'm'], [41, 'M'], [48, 'M'], [43, 'M']], kick: 'x...x...x...x...', snare: '....x.......x...', hat: '..x...x...x...x.', bass: 'x..xx..xx..xx..x', lead: 'square', density: 0.4, seed: 21 },
+  race:    { bpm: 150, chords: [[40, 'm'], [48, 'M'], [43, 'M'], [50, 'M']], kick: 'x...x...x...x...', snare: '....x.......x..x', hat: 'xxxxxxxxxxxxxxxx', bass: 'x.x.x.x.x.x.x.x.', lead: 'sawtooth', density: 0.55, seed: 5 },
+  sports:  { bpm: 140, chords: [[48, 'M'], [41, 'M'], [43, 'M'], [48, 'M']], kick: 'x...x...x...x...', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.', bass: 'x...x.x.x...x.x.', lead: 'square', density: 0.45, seed: 13 },
+  bowling: { bpm: 96,  chords: [[50, 'm'], [43, 'M'], [48, 'M'], [45, 'M']], kick: 'x.....x...x.....', snare: '....x.......x...', hat: 'x..x..x.x..x..x.', bass: 'x..x..x.x..x..x.', lead: 'triangle', density: 0.3, seed: 17 },
+};
+const Music = {
+  on: (() => { try { return localStorage.getItem('homeArcadeMusic') !== '0'; } catch (e) { return true; } })(),
+  style: null, step: 0, nextTime: 0, timer: 0, bus: null, melodies: {}, duck: false,
+  setOn(v) { this.on = v; try { localStorage.setItem('homeArcadeMusic', v ? '1' : '0'); } catch (e) {} this.applyVolume(); banner(v ? '🎵 Music on' : '🔇 Music off', 2); },
+  applyVolume() { if (this.bus) this.bus.gain.setTargetAtTime(this.on ? (this.duck ? 0.08 : 0.32) : 0, Sfx.ctx.currentTime, 0.15); },
+  play(name) {
+    if (this.style === name) return;
+    this.style = name; this.step = 0;
+    clearInterval(this.timer); this.timer = 0;
+    const c = Sfx.ensure(); if (!c) return;
+    if (!this.bus) { this.bus = c.createGain(); this.bus.connect(c.destination); this.applyVolume(); }
+    if (!name || !MUSIC_STYLES[name]) return;
+    this.nextTime = c.currentTime + 0.1;
+    this.timer = setInterval(() => this.tick(), 30);
+  },
+  setDuck(d) { if (d !== this.duck) { this.duck = d; this.applyVolume(); } },
+  melody(name) {
+    if (this.melodies[name]) return this.melodies[name];
+    const st = MUSIC_STYLES[name]; let seed = st.seed * 9301 + 49297;
+    const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    // melody stays in the song's key: major or minor pentatonic of the first chord (always sounds friendly)
+    const minor = st.chords[0][1] === 'm', pc = st.chords[0][0] % 12;
+    st.key = 60 + (pc > 5 ? pc - 12 : pc);
+    const scale = minor ? [0, 3, 5, 7, 10, 12, 15, 17, 19, 22] : [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
+    const mel = []; let idx = 4;
+    for (let i = 0; i < 64; i++) {
+      const s16 = i % 16;
+      if (s16 % 2 === 1 || s16 >= 14 || rnd() > st.density) { mel.push(null); continue; }
+      idx = Math.max(0, Math.min(scale.length - 1, idx + Math.round((rnd() - 0.5) * 4)));
+      mel.push({ semi: scale[idx], len: rnd() < 0.3 ? 4 : 2 });
+    }
+    for (let i = 48; i < 64; i++) mel[i] = mel[i - 32];       // repeat the hook so it sounds like a tune
+    return (this.melodies[name] = mel);
+  },
+  tick() {
+    const c = Sfx.ctx; if (!c || c.state !== 'running' || !this.style) return;
+    const st = MUSIC_STYLES[this.style], spb = 60 / st.bpm / 4;
+    if (this.nextTime < c.currentTime - 0.2) this.nextTime = c.currentTime + 0.05;   // after being suspended
+    while (this.nextTime < c.currentTime + 0.15) { this.playStep(st, this.step, this.nextTime, spb); this.nextTime += spb; this.step++; }
+  },
+  playStep(st, step, t, spb) {
+    const s16 = step % 16, bar = Math.floor(step / 16) % 4, [root, q] = st.chords[bar];
+    const third = q === 'm' ? 3 : 4;
+    if (st.kick[s16] === 'x') this.kick(t);
+    if (st.snare[s16] === 'x') this.noise(t, 0.12, 0.22, 1800, 'bandpass');
+    if (st.hat[s16] === 'x') this.noise(t, 0.03, 0.06, 7000, 'highpass');
+    if (st.bass[s16] === 'x') this.note(root - 12 + (s16 % 8 === 6 ? 7 : 0), t, spb * 1.6, 'triangle', 0.32);
+    if (st.arp && s16 % 2 === 0) this.note(root + 12 + [0, third, 7, 12][(s16 / 2) % 4], t, spb * 1.5, 'sine', 0.06);
+    const m = this.melody(this.style)[step % 64];
+    if (m) this.note(st.key + m.semi, t, spb * m.len * 0.9, st.lead, st.lead === 'sine' || st.lead === 'triangle' ? 0.16 : 0.07);
+  },
+  note(midi, t, dur, type, vol) {
+    const c = Sfx.ctx, o = c.createOscillator(), gn = c.createGain();
+    o.type = type; o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+    gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(vol, t + 0.01); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    let out = gn;
+    if (type === 'sawtooth' || type === 'square') { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2400; gn.connect(f); out = f; }
+    o.connect(gn); out.connect(this.bus); o.start(t); o.stop(t + dur + 0.02);
+  },
+  kick(t) {
+    const c = Sfx.ctx, o = c.createOscillator(), gn = c.createGain();
+    o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+    gn.gain.setValueAtTime(0.7, t); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    o.connect(gn).connect(this.bus); o.start(t); o.stop(t + 0.2);
+  },
+  noise(t, dur, vol, freq, ftype) {
+    const c = Sfx.ctx;
+    if (!this.noiseBuf) { const len = c.sampleRate * 0.2; this.noiseBuf = c.createBuffer(1, len, c.sampleRate); const d = this.noiseBuf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; }
+    const src = c.createBufferSource(), f = c.createBiquadFilter(), gn = c.createGain();
+    src.buffer = this.noiseBuf; f.type = ftype; f.frequency.value = freq;
+    gn.gain.setValueAtTime(vol, t); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(gn).connect(this.bus); src.start(t); src.stop(t + dur + 0.02);
+  },
+};
+function wantedMusic() {
+  if (S.scene === 'menu' || S.scene === 'pairing') return 'menu';
+  if ((S.scene === 'countdown' || S.scene === 'playing') && S.game) return S.game.music || 'arcade';
+  return null;   // results: let the end jingle play
+}
+
 // ---------------------------------------------------------------- state
 const games = [];
 const S = {
@@ -547,6 +639,10 @@ function fakePoints() {
 function setMouseMode(reason) { setMode('mouse'); if (reason) banner(reason, 10); }
 
 canvas.addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.shift = e.shiftKey; });
+// Browsers keep sound off until the first button press / click / tap on the page. Any of these turns it on.
+for (const ev of ['pointerdown', 'touchstart', 'keydown', 'click']) window.addEventListener(ev, () => Sfx.ensure(), { capture: true, passive: true });
+function soundBlocked() { return !Sfx.ctx || Sfx.ctx.state !== 'running'; }
+
 canvas.addEventListener('mousedown', (e) => {
   Sfx.ensure();
   for (const btn of currentButtons()) {
@@ -568,6 +664,7 @@ window.addEventListener('keydown', (e) => {
     else if (body.mode !== 'mouse') setMouseMode('Mouse mode: mouse = right hand, Shift = both hands, ↑ jump, ↓ duck, K/L knees');
   }
   else if (k === 't') { startPhoneLink(); }
+  else if (k === 'n') { Sfx.ensure(); Music.setOn(!Music.on); }
   else if (k === '[' || k === ']' || k === '-' || k === '=') {
     CONFIG.reach = U.clamp(Math.round((CONFIG.reach + (k === ']' || k === '=' ? 0.1 : -0.1)) * 10) / 10, 0.5, 2.5);
     try { localStorage.setItem('homeArcadeReach', CONFIG.reach); } catch (e) {}
@@ -604,6 +701,7 @@ const api = {
   get body() { return body; },
   get bodies() { return bodies; },               // [player1, player2] — check .present
   get lowQuality() { return S.lowRes; },
+  get musicOn() { return Music.on && !!Music.style; },
   get best() { return S.game ? S.best[S.game.id] || 0 : 0; },   // this game's saved best score
   get players() { return bodies.filter((b) => b.present).length; },
   elapsed: 0, score: 0, status: '', state: {}, config: CONFIG,
@@ -650,7 +748,9 @@ function menuButtons() {
   const tw = Math.min((W * 0.86 - gap * (cols - 1)) / cols, H * 0.4);
   const th = Math.min(tw * 0.95, (H * 0.52 - gap * (rows - 1)) / rows);
   const x0 = (W - (cols * tw + (cols - 1) * gap)) / 2, y0 = H * 0.23;
-  return games.map((gm, i) => ({ id: 'g:' + gm.id, x: x0 + (i % cols) * (tw + gap), y: y0 + Math.floor(i / cols) * (th + gap), w: tw, h: th, game: gm, focus: i === S.menuFocus, onSelect: () => startGame(gm) }));
+  const btns = games.map((gm, i) => ({ id: 'g:' + gm.id, x: x0 + (i % cols) * (tw + gap), y: y0 + Math.floor(i / cols) * (th + gap), w: tw, h: th, game: gm, focus: i === S.menuFocus, onSelect: () => startGame(gm) }));
+  btns.push({ id: 'music', x: W * 0.87, y: H * 0.045, w: W * 0.1, h: H * 0.13, icon: Music.on ? '🎵' : '🔇', label: Music.on ? 'Music on' : 'Music off', onSelect: () => Music.setOn(!Music.on) });
+  return btns;
 }
 function resultButtons() {
   const bw = W * 0.22, bh = H * 0.22;
@@ -693,6 +793,8 @@ function updateButtons(btns, dt) {
 
 // ---------------------------------------------------------------- update
 function update(dt) {
+  Music.play(wantedMusic());
+  Music.setDuck(S.paused || S.autoPaused);
   S.bannerT = Math.max(0, S.bannerT - dt);
   S.flashT = Math.max(0, S.flashT - dt);
   S.shakeA *= Math.pow(0.001, dt);
@@ -922,6 +1024,14 @@ function draw() {
     g.globalAlpha = Math.min(1, S.bannerT); g.fillStyle = 'rgba(0,0,0,0.75)'; U.roundRect(g, W / 2 - tw / 2, y - H * 0.03, tw, H * 0.06, 14); g.fill();
     g.fillStyle = '#fff'; g.fillText(S.banner, W / 2, y); g.restore();
   }
+  if (soundBlocked() && S.scene !== 'loading') {
+    const t = '🔇 Press OK on the remote (or any key) to turn on sound';
+    g.save(); g.font = U.font(H * 0.024, 800); g.textAlign = 'center'; g.textBaseline = 'middle';
+    const tw = g.measureText(t).width + 40, y = S.scene === 'playing' ? H * 0.95 : H * 0.026;
+    g.globalAlpha = 0.8 + 0.2 * Math.sin(performance.now() / 300);
+    g.fillStyle = '#ffe66d'; U.roundRect(g, W / 2 - tw / 2, y - H * 0.022, tw, H * 0.044, 12); g.fill();
+    g.fillStyle = '#111'; g.fillText(t, W / 2, y); g.restore();
+  }
   if (S.debug) drawDebug();
 }
 
@@ -960,6 +1070,7 @@ function tick(now) {
 
 async function start() {
   resize();
+  Sfx.ensure();
   mouse.x = W / 2; mouse.y = H * 0.97;
   requestAnimationFrame(frame);
   if (!games.length) { S.msg = 'No games registered — check the <script> tags in index.html'; return; }
@@ -982,6 +1093,6 @@ window.Arcade = {
     games.push(def);
   },
   start, config: CONFIG, LANDMARKS,
-  _debug: { S, body, bodies, api, games, link },
+  _debug: { S, body, bodies, api, games, link, Music },
 };
 })();

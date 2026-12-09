@@ -31,6 +31,7 @@ function spawn(api, body, diff) {
 
 Arcade.register({
   id: 'cardio',
+  music: 'workout',
   title: 'Cardio Blast',
   emoji: '🔥',
   blurb: 'Punch targets, raise knees, squat and jump on the beat.',
@@ -48,7 +49,7 @@ Arcade.register({
     const diff = Math.min(1, api.elapsed / 60);
     s.beatT += dt;
     if (s.beatT >= s.beat) {
-      s.beatT -= s.beat; s.beatN++; s.pulse = 1; api.sfx('beat');
+      s.beatT -= s.beat; s.beatN++; s.pulse = 1; if (!api.musicOn) api.sfx('beat');
       const every = diff < 0.3 ? 2 : 1;
       if (s.beatN % every === 0 && body.present) spawn(api, body, diff);
     }

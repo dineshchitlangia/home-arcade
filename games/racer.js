@@ -225,11 +225,11 @@ const U = { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) };
 Arcade.register({
   id: 'turbo-racer', title: 'Turbo Racer', emoji: '🏎️', blurb: 'Grab an invisible steering wheel and race!',
   howTo: 'Hold both hands out like a steering wheel and turn it. The car speeds up by itself. Grab coins, dodge cars, stay on the road!',
-  duration: 90, showSkeleton: false, ...makeRacer('car'),
+  duration: 90, showSkeleton: false, music: 'race', ...makeRacer('car'),
 });
 Arcade.register({
   id: 'bike-rush', title: 'Bike Rush', emoji: '🚴', blurb: 'Jog to pedal, lean to steer!',
   howTo: 'Jog in place to pedal — faster legs, faster bike. Lean left and right to steer (or hold the handlebars and turn them).',
-  duration: 90, calibrate: true, showSkeleton: false, ...makeRacer('bike'),
+  duration: 90, calibrate: true, showSkeleton: false, music: 'race', ...makeRacer('bike'),
 });
 })();

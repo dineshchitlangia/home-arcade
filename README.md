@@ -58,6 +58,12 @@ from webcam mode.
 
 On menus, **raise** a hand and hold it over a tile; hands resting at your sides never press anything.
 
+**Sound and music:** every game has its own background music, generated live in the browser (no music files).
+Turn it on or off with the 🎵 button in the menu's top-right corner (hover a raised hand over it) or the `N` key;
+the choice is remembered. On the TV, press **OK** on the remote once after the page loads: browsers keep all sound
+off until a button is pressed, and a yellow prompt reminds you. A game picks its music with
+`music: 'arcade' | 'chill' | 'workout' | 'race' | 'sports' | 'bowling' | 'menu'`.
+
 ---
 
 ## 1. Hardware
@@ -91,7 +97,7 @@ Shift makes it both hands, ↑ = jump, ↓ = duck, ← / → = lean, J = jog in 
 
 ### Keys
 `F` fullscreen · `V` camera view (full / small / hidden) · `S` skeleton on/off · `C` switch camera ·
-`T` phone-camera pairing · `Q` graphics quality (sharp / performance) · `M` mouse mode · `D` debug overlay (shows the jump/duck lines) · `P` or `Space` pause · `Esc` menu · `1–9` start a game
+`T` phone-camera pairing · `N` music on/off · `Q` graphics quality (sharp / performance) · `M` mouse mode · `D` debug overlay (shows the jump/duck lines) · `P` or `Space` pause · `Esc` menu · `1–9` start a game
 
 **Body gestures:** hover a hand over a button to press it. Hold **both hands above your head for 3 s** to pause during a game.
 If you leave the camera view, the game pauses by itself.

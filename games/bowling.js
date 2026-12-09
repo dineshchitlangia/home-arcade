@@ -56,7 +56,7 @@ function laneProj(api, x, z) {
 }
 
 Arcade.register({
-  id: 'bowling', title: 'Bowling', emoji: '🎳', blurb: 'Swing your arm to bowl a strike! 1–2 players.',
+  id: 'bowling', music: 'bowling', title: 'Bowling', emoji: '🎳', blurb: 'Swing your arm to bowl a strike! 1–2 players.',
   howTo: 'Lean left or right to line up. Then swing one arm down and forward like you are rolling a ball. A faster swing = faster ball!',
   calibrate: true, showSkeleton: false,
 

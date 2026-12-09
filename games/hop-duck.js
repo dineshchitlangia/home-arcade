@@ -1,6 +1,7 @@
 // Hop & Duck — bars rush toward you: jump the low ones, duck the high ones.
 Arcade.register({
   id: 'hop-duck',
+  music: 'arcade',
   title: 'Hop & Duck',
   emoji: '🦘',
   blurb: 'Jump over low bars, duck under high ones. 3 lives!',

@@ -104,6 +104,7 @@ function slice(api, it, angle) {
 
 Arcade.register({
   id: 'fruit-slash',
+  music: 'arcade',
   title: 'Fruit Slash',
   emoji: '🍉',
   blurb: 'Swipe fast through the fruit. Dodge the bombs!',

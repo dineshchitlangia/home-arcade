@@ -36,6 +36,7 @@
 */
 Arcade.register({
   id: 'bubble-pop',
+  music: 'chill',
   title: 'Bubble Pop',
   emoji: '🫧',
   blurb: 'Pop the bubbles with your hands. Great for little ones!',
