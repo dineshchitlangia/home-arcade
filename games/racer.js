@@ -55,7 +55,7 @@ function makeRacer(kind) {
       s.inputMode = inp.mode; s.wheelAng = inp.ang || 0;
       s.steer += (inp.s - s.steer) * Math.min(1, dt * 8);
       // speed
-      let target = bike ? body.run * MAX : MAX;
+      let target = bike ? (body.run > 0.05 ? MAX * (0.35 + 0.65 * body.run) : 0) : MAX;
       if (Math.abs(s.x) > 1) { target = Math.min(target, MAX * 0.3); s.offroad += dt; }
       if (s.crashT > 0) { s.crashT -= dt; target = Math.min(target, MAX * 0.25); }
       const acc = target > s.speed ? MAX * (bike ? 0.5 : 0.35) : MAX * 0.8;

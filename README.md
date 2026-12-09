@@ -154,8 +154,10 @@ At the top of `engine.js`, in `CONFIG`:
   **Arm reach** on the phone (Normal / Easier / Easiest), add `&reach=1.3` to the TV address, or press `[` / `]`
   on a keyboard. Add `&frame=0` to turn auto-framing off.
 - `hoverSelectTime`: how long to hold a hand over a button to press it.
-- `runSensitivity`: how hard you have to jog for full speed in Sprint, Hurdles and Bike Rush (higher = easier).
-  You can also add `&run=1.5` to the TV address.
+- **Jogging** (Sprint, Hurdles, Bike Rush) counts *steps*: each time your legs swap (or your arms, if your legs
+  are out of view). An easy jog of about 2 steps a second is already fast; standing still never moves the runner.
+  For smaller steps, set **Jogging effort** on the phone (Normal / Easier / Easiest), add `&run=1.5` to the TV
+  address, or change `runSensitivity` (higher = smaller steps count).
 - `model`: `'lite'` (fast) or `'full'` (more accurate, needs a faster machine). You can also add `?model=full` to the URL.
 
 In Fruit Slash, `minSpeed` sets how hard you have to swipe.

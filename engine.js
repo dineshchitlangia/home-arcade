@@ -22,7 +22,7 @@ const CONFIG = {
   jumpThreshold: 0.15,     // hips must rise this fraction of torso length to count as a jump
   duckThreshold: 0.35,     // shoulders must drop this fraction of torso length to count as a duck
   absentPauseAfter: 1.2,   // auto-pause when nobody is visible for this many seconds
-  runSensitivity: +(params.get('run') || 1),   // jogging: >1 = less effort needed for full speed
+  runSensitivity: +(params.get('run') || storedNum('homeArcadeRun', 1)),   // jogging: >1 = smaller steps count
   players: +(params.get('players') || 1),   // webcam mode: how many people to track (1 or 2). Phone mode: set on the phone.
   // Phone-camera pairing. The public PeerJS server is only used for the handshake;
   // pose data then flows phone -> TV directly over your Wi-Fi.
@@ -243,7 +243,7 @@ function makeBody(index) {
     shoulderMid: null, hipMid: null, torso: 0,
     baseline: null,          // {shoulderY, hipY, torso} — your "standing normally" pose
     jumping: false, ducking: false, lastJump: -99, lastDuck: -99,
-    run: 0, runRaw: 0,
+    run: 0,
     absentFor: 0, _jumpHeld: 0, _duckHeld: 0,
   };
 }
@@ -254,7 +254,7 @@ function setMode(m) { for (const b of bodies) { b.mode = m; b.baseline = null; b
 function mid(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 
 function updateBody(b, points, dt, t) {
-  if (!points) { b.present = false; b.absentFor += dt; b.jumping = b.ducking = false; b.run = 0; b.runRaw = 0; return; }
+  if (!points) { b.present = false; b.absentFor += dt; b.jumping = b.ducking = false; b.run = 0; b.stepTimes = {}; b.stepSide = {}; return; }
   const wasPresent = b.present;
   b.present = true; b.absentFor = 0;
   // Virtual "hand" points a little beyond the wrist (closer to where your fist really is)
@@ -285,21 +285,30 @@ function updateBody(b, points, dt, t) {
   updateRun(b, dt);
 }
 
-// Jogging in place: how fast the knees/ankles pump up and down relative to the hips (or arms, if legs are out of view).
-// b.run = 0 (standing still) .. 1 (sprinting in place)
+// Jogging in place -> b.run (0 standing still .. 1 full speed).
+// STEP RATE: every time the left and right legs (or arms) swap which one is higher, that's a step.
+// Small, slow kid steps count just as well as big ones, and camera jitter is ignored thanks to hysteresis.
+const STEP_PAIRS = [['leftKnee', 'rightKnee', 0.05], ['leftAnkle', 'rightAnkle', 0.05], ['leftWrist', 'rightWrist', 0.08]];
 function updateRun(b, dt) {
   const T = Math.max((b.baseline && b.baseline.torso) || b.torso, 10);
-  const hv = ((b.vel.leftHip ? b.vel.leftHip.y : 0) + (b.vel.rightHip ? b.vel.rightHip.y : 0)) / 2;
-  let e = 0, n = 0;
-  for (const k of ['leftKnee', 'rightKnee', 'leftAnkle', 'rightAnkle']) {
-    const p = b.pts[k];
-    if (p && (b.mode === 'mouse' || p.vis > 0.5)) { e += Math.abs(b.vel[k].y - hv); n++; }
+  const now = performance.now() / 1000, sens = CONFIG.runSensitivity;
+  b.stepSide = b.stepSide || {}; b.stepTimes = b.stepTimes || {};
+  let rate = 0;
+  for (const [l, r, h] of STEP_PAIRS) {
+    const pl = b.pts[l], pr = b.pts[r];
+    if (!pl || !pr || (b.mode !== 'mouse' && (pl.vis < 0.3 || pr.vis < 0.3))) continue;
+    const d = (pr.y - pl.y) / T, th = h / sens;          // >0: left side is higher
+    const side = b.stepSide[l] || 0, times = b.stepTimes[l] || (b.stepTimes[l] = []);
+    if (d > th && side !== 1) { if (side) times.push(now); b.stepSide[l] = 1; }
+    else if (d < -th && side !== -1) { if (side) times.push(now); b.stepSide[l] = -1; }
+    while (times.length && now - times[0] > 1.2) times.shift();
+    const fresh = times.length && now - times[times.length - 1] < 0.7;   // stopped -> slow down quickly
+    const pr8 = fresh ? times.length / 1.2 : 0;
+    rate = Math.max(rate, l === 'leftWrist' ? pr8 * 0.85 : pr8);
   }
-  let energy;
-  if (n >= 2) energy = e / n / T;
-  else energy = 0.6 * (Math.abs(b.vel.leftWrist.y - hv) + Math.abs(b.vel.rightWrist.y - hv)) / 2 / T;   // arm pumping
-  b.runRaw = (b.runRaw || 0) + (energy - (b.runRaw || 0)) * Math.min(1, dt / 0.35);
-  b.run = U.clamp((b.runRaw - 0.4) / (2.2 / CONFIG.runSensitivity), 0, 1);
+  const stepRun = U.clamp((rate - 0.4) / 2.2, 0, 1);            // easy jog (~2 steps/s) ≈ 0.75, brisk jog (2.6+/s) = full speed
+  const target = stepRun;
+  b.run += (target - b.run) * Math.min(1, dt / (target > b.run ? 0.2 : 0.4));   // speed up fast, slow down gently
 }
 
 function updatePosture(b, dt, t) {
@@ -544,6 +553,7 @@ function onPhoneData(data) {
       if (m.type === 'hello') {
         link.info = m.device || '';
         if (m.reach && !params.get('reach')) { CONFIG.reach = U.clamp(+m.reach, 0.5, 2.5); try { localStorage.setItem('homeArcadeReach', CONFIG.reach); } catch (e) {} }
+        if (m.run && !params.get('run')) { CONFIG.runSensitivity = U.clamp(+m.run, 0.5, 3); try { localStorage.setItem('homeArcadeRun', CONFIG.runSensitivity); } catch (e) {} }
       }
     } catch (e) {}
     return;

@@ -31,7 +31,8 @@ function makeTrack(hurdles) {
         const b = api.bodies[r.player];
         if (r.done) { r.v = Math.max(0, r.v - 6 * dt); r.x += r.v * dt; r.phase += r.v * dt * 0.9; continue; }
         const effort = b.present ? b.run : 0;
-        let target = effort * VMAX;
+        // any real jogging gives a decent speed right away; jogging harder adds the rest
+        let target = effort > 0.05 ? VMAX * (0.35 + 0.65 * effort) : 0;
         if (r.stumble > 0) { r.stumble -= dt; target *= 0.25; }
         const acc = target > r.v ? 5.5 : 7;                     // speed up smoothly, slow down a bit quicker
         r.v += U.clamp(target - r.v, -acc * dt, acc * dt);
