@@ -8,10 +8,15 @@
 
 // ---------------------------------------------------------------- config
 const params = new URLSearchParams(location.search);
+function storedNum(key, d) { try { const v = parseFloat(localStorage.getItem(key)); return isFinite(v) ? v : d; } catch (e) { return d; } }
 const CONFIG = {
   mediapipeVersion: '0.10.14',
   model: params.get('model') || 'lite',   // 'lite' (fast) or 'full' (more accurate)
-  smoothing: 0.6,          // 0..1 — higher = snappier, lower = smoother
+  smoothing: 0.25,         // 0..1 — how much small jitters are smoothed (lower = steadier). Big fast moves always pass through.
+  // Auto-framing: zoom and centre the view on the player(s), so a comfortable arm stretch reaches the screen edges
+  // no matter how far away or how tall the player is (works for kids and adults).
+  autoFrame: params.get('frame') !== '0',
+  reach: +(params.get('reach') || storedNum('homeArcadeReach', 1)),  // >1 = less arm movement needed, <1 = more
   minVisibility: 0.5,      // how sure the tracker must be that your shoulders are visible
   hoverSelectTime: 1.2,    // seconds to hold a hand over a button to press it
   jumpThreshold: 0.15,     // hips must rise this fraction of torso length to count as a jump
@@ -150,7 +155,7 @@ function makeBody(index) {
 }
 const bodies = [makeBody(0), makeBody(1)];
 const body = bodies[0];       // player 1 — what games receive as `body`
-function setMode(m) { for (const b of bodies) { b.mode = m; b.baseline = null; b.present = false; } }
+function setMode(m) { for (const b of bodies) { b.mode = m; b.baseline = null; b.present = false; } view.ready = false; }
 
 function mid(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 
@@ -163,8 +168,8 @@ function updateBody(b, points, dt, t) {
     const w = points[side + 'Wrist'], e = points[side + 'Elbow'];
     points[side + 'Hand'] = { x: w.x + (w.x - e.x) * 0.3, y: w.y + (w.y - e.y) * 0.3, vis: w.vis };
   }
-  const a = b.mode === 'mouse' ? 1 : CONFIG.smoothing;
   const step = Math.max(dt, 1e-3);
+  const T0 = Math.max(b.torso || H * 0.2, 20);
   for (const n in points) {
     const q = points[n], p = b.pts[n];
     if (!p || !wasPresent) {
@@ -172,6 +177,8 @@ function updateBody(b, points, dt, t) {
       continue;
     }
     b.prev[n].x = p.x; b.prev[n].y = p.y;
+    // Adaptive smoothing: tiny movements (tracking jitter) are smoothed hard, real movements pass straight through
+    const a = b.mode === 'mouse' ? 1 : Math.min(1, CONFIG.smoothing + Math.hypot(q.x - p.x, q.y - p.y) / (0.12 * T0));
     p.x += (q.x - p.x) * a; p.y += (q.y - p.y) * a; p.vis = q.vis;
     const v = b.vel[n]; v.x = (p.x - b.prev[n].x) / step; v.y = (p.y - b.prev[n].y) / step; v.speed = Math.hypot(v.x, v.y);
   }
@@ -218,6 +225,49 @@ function hands() {
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------- auto-framing
+// Maps camera-space points to screen so the player's reach fills the screen. Smoothed slowly, and it ignores
+// quick jumps/ducks, so movement still shows on screen.
+const view = { ready: false, cx: 0, sy: 0, T: 0, zx: 1, zy: 1, absent: 0 };
+function torsoOf(p) {
+  const sm = mid(p.leftShoulder, p.rightShoulder), hm = mid(p.leftHip, p.rightHip);
+  const hipsOk = (p.leftHip.vis + p.rightHip.vis) / 2 > 0.4;
+  return Math.max(10, hipsOk ? U.dist(sm, hm) : U.dist(p.leftShoulder, p.rightShoulder) * 1.35);
+}
+function frameSets(sets, dt) {
+  if (!CONFIG.autoFrame) return sets;
+  if (!sets.length) { view.absent += dt; if (view.absent > 2) view.ready = false; return sets; }
+  view.absent = 0;
+  const ms = sets.map((p) => ({ x: (p.leftShoulder.x + p.rightShoulder.x) / 2, y: (p.leftShoulder.y + p.rightShoulder.y) / 2, T: torsoOf(p) }));
+  const cx = ms.reduce((a, m) => a + m.x, 0) / ms.length, sy = ms.reduce((a, m) => a + m.y, 0) / ms.length, T = ms.reduce((a, m) => a + m.T, 0) / ms.length;
+  if (!view.ready) { Object.assign(view, { ready: true, cx, sy, T }); }
+  else {
+    const k = Math.min(1, dt * 0.8);
+    const neutral = Math.abs(sy - view.sy) < 0.25 * view.T && Math.abs(T - view.T) < 0.25 * view.T;
+    view.cx += (cx - view.cx) * k;
+    view.sy += (sy - view.sy) * (neutral ? k : Math.min(1, dt * 0.08));
+    view.T += (T - view.T) * (neutral ? k * 0.5 : Math.min(1, dt * 0.05));
+  }
+  // Reach box: shoulders ±1.6 torso sideways, 1.6 torso up to 1.2 down  ->  almost the whole screen
+  let zy = (0.36 * H / view.T) * CONFIG.reach;
+  let zx = Math.min((0.46 * W / (1.6 * view.T)) * CONFIG.reach, zy * 1.4);
+  if (ms.length > 1) { // two players: place them about a quarter-screen either side of centre
+    const spread = Math.max(...ms.map((m) => Math.abs(m.x - view.cx)), 1e-3);
+    if (spread * zx > 0.27 * W) { const f = (0.27 * W) / (spread * zx); zx *= f; zy *= f; }
+  }
+  view.zx = U.clamp(zx, 0.5, 10); view.zy = U.clamp(zy, 0.5, 10);
+  const ax = W / 2, ay = H * 0.38;
+  return sets.map((p) => {
+    const out = {};
+    for (const n in p) out[n] = { x: ax + (p[n].x - view.cx) * view.zx, y: ay + (p[n].y - view.sy) * view.zy, vis: p[n].vis };
+    return out;
+  });
+}
+function applyViewTransform(ctx) { // same mapping, for drawing the webcam image behind the player
+  if (!CONFIG.autoFrame || !view.ready) return;
+  ctx.translate(W / 2, H * 0.38); ctx.scale(view.zx, view.zy); ctx.translate(-view.cx, -view.sy);
 }
 
 // Match detected people to player slots so players don't swap between frames
@@ -377,7 +427,13 @@ function connectPeer() {
 }
 function onPhoneData(data) {
   if (typeof data === 'string') {
-    try { const m = JSON.parse(data); if (m.type === 'hello') link.info = m.device || ''; } catch (e) {}
+    try {
+      const m = JSON.parse(data);
+      if (m.type === 'hello') {
+        link.info = m.device || '';
+        if (m.reach && !params.get('reach')) { CONFIG.reach = U.clamp(+m.reach, 0.5, 2.5); try { localStorage.setItem('homeArcadeReach', CONFIG.reach); } catch (e) {} }
+      }
+    } catch (e) {}
     return;
   }
   if (data instanceof Blob) { data.arrayBuffer().then(onPhoneData); return; }
@@ -401,8 +457,8 @@ function onPhoneData(data) {
 function phoneRect(aspect) {
   const sa = W / H;
   if (aspect >= 1) { const s = Math.max(W / aspect, H); const w = s * aspect, h = s; return { x: (W - w) / 2, y: (H - h) / 2, w, h }; }
-  const h = H, w = H * aspect * 1.6;   // portrait phone: stretch sideways a bit so players can reach the edges
-  return { x: (W - Math.min(w, W * sa)) / 2, y: 0, w: Math.min(w, W * sa), h };
+  const h = H, w = H * aspect;   // portrait phone: fit height (auto-framing takes care of reach)
+  return { x: (W - w) / 2, y: 0, w, h };
 }
 let qrCanvas = null;
 function buildQr() {
@@ -490,6 +546,11 @@ window.addEventListener('keydown', (e) => {
     else if (body.mode !== 'mouse') setMouseMode('Mouse mode: mouse = right hand, Shift = both hands, ↑ jump, ↓ duck, K/L knees');
   }
   else if (k === 't') { startPhoneLink(); }
+  else if (k === '[' || k === ']' || k === '-' || k === '=') {
+    CONFIG.reach = U.clamp(Math.round((CONFIG.reach + (k === ']' || k === '=' ? 0.1 : -0.1)) * 10) / 10, 0.5, 2.5);
+    try { localStorage.setItem('homeArcadeReach', CONFIG.reach); } catch (e) {}
+    banner(`Reach ${CONFIG.reach.toFixed(1)}  (higher = smaller arm movements)`, 2);
+  }
   else if (k === 'q') { S.lowRes = !S.lowRes; S.autoLow = false; resize(); banner(S.lowRes ? 'Graphics: performance' : 'Graphics: sharp', 2); }
   else if (k === 'escape' || k === 'backspace') { if (S.scene !== 'pairing' || link.connected) goMenu(); }
   else if (k === 'p' || (k === ' ' && S.scene === 'playing')) { if (S.scene === 'playing') S.paused = !S.paused; }
@@ -631,7 +692,7 @@ function drawBackground() {
   const hasVideo = body.mode === 'camera' && video.readyState >= 2;
   if (hasVideo && S.videoMode === 0) {
     const r = videoRect();
-    g.save(); g.translate(r.x + r.w, r.y); g.scale(-1, 1); g.drawImage(video, 0, 0, r.w, r.h); g.restore();
+    g.save(); applyViewTransform(g); g.translate(r.x + r.w, r.y); g.scale(-1, 1); g.drawImage(video, 0, 0, r.w, r.h); g.restore();
     g.fillStyle = 'rgba(10,8,30,0.55)'; g.fillRect(0, 0, W, H);
   }
 }
@@ -834,12 +895,12 @@ function tick(now) {
   S.fps = S.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
   if (body.mode === 'camera') {
     const det = tracker.detect(now);
-    if (det) assignPoses(det.sets, det.dt, now / 1000);
+    if (det) assignPoses(frameSets(det.sets, det.dt), det.dt, now / 1000);
   } else if (body.mode === 'phone') {
     if (link.fresh && link.latest) {
       link.fresh = false;
       const r = phoneRect(link.latest.aspect);
-      assignPoses(link.latest.poses.map((lms) => landmarksToPoints(lms, r)).filter(Boolean), link.latest.dt, now / 1000);
+      assignPoses(frameSets(link.latest.poses.map((lms) => landmarksToPoints(lms, r)).filter(Boolean), link.latest.dt), link.latest.dt, now / 1000);
     } else if (!link.connected || now - link.lastData > 1000) {
       for (const b of bodies) { b.present = false; b.absentFor += dt; }
     }

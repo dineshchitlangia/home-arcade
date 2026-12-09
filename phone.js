@@ -18,7 +18,7 @@ const $ = (id) => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('ha_' + k) || d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('ha_' + k, v); } catch (e) {} } };
 
 // ---------------------------------------------------------------- setup screen
-const settings = { facing: store.get('facing', 'environment'), players: store.get('players', '1'), model: store.get('model', 'lite') };
+const settings = { facing: store.get('facing', 'environment'), players: store.get('players', '1'), model: store.get('model', 'lite'), reach: store.get('reach', '1') };
 function bindSeg(id, key) {
   const seg = $(id);
   for (const b of seg.querySelectorAll('button')) {
@@ -26,7 +26,7 @@ function bindSeg(id, key) {
     b.onclick = () => { settings[key] = b.dataset.v; store.set(key, b.dataset.v); for (const x of seg.querySelectorAll('button')) x.classList.toggle('on', x === b); };
   }
 }
-bindSeg('camSeg', 'facing'); bindSeg('plSeg', 'players'); bindSeg('mdSeg', 'model');
+bindSeg('camSeg', 'facing'); bindSeg('plSeg', 'players'); bindSeg('mdSeg', 'model'); bindSeg('rcSeg', 'reach');
 const codeIn = $('code');
 codeIn.value = (location.hash.replace('#', '') || store.get('code', '')).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 codeIn.oninput = () => { codeIn.value = codeIn.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); };
@@ -105,7 +105,7 @@ function dial() {
   const timeout = setTimeout(() => { if (!st.connected && st.conn === conn) { try { conn.close(); } catch (e) {} st.retry = setTimeout(retryConnect, 1000); } }, 8000);
   conn.on('open', () => {
     clearTimeout(timeout); st.connected = true;
-    conn.send(JSON.stringify({ type: 'hello', device: navigator.userAgent.match(/\(([^)]+)\)/)?.[1] || 'phone' }));
+    conn.send(JSON.stringify({ type: 'hello', reach: +settings.reach, device: navigator.userAgent.match(/\(([^)]+)\)/)?.[1] || 'phone' }));
     setStatus(`Connected to TV ${st.code}`, 'ok');
   });
   const lost = () => {
@@ -134,6 +134,7 @@ function updateAutoRotation(lms, w, h) {
 
 function fakePoses(t) {
   const lms = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 1 }));
+  const sc = +(params.get('scale') || 1), fx = +(params.get('fx') || 0.5);
   const jump = Math.sin(t * 1.3) > 0.85 ? -0.08 : 0, duck = Math.sin(t * 1.3 + 2) > 0.9 ? 0.12 : 0, o = jump + duck;
   const set = (i, x, y) => { lms[i] = { x, y, visibility: 1 }; };
   const sw = Math.sin(t * 4) * 0.18;
@@ -143,6 +144,7 @@ function fakePoses(t) {
   set(15, 0.68, 0.5 + o - sw); set(16, 0.32, 0.5 + o + sw); set(19, 0.69, 0.52 + o - sw); set(20, 0.31, 0.52 + o + sw);
   set(23, 0.54, 0.6 + o * 0.6); set(24, 0.46, 0.6 + o * 0.6); set(25, 0.55, 0.75 + o * 0.3); set(26, 0.45, 0.75 + o * 0.3);
   set(27, 0.55, 0.9 + jump); set(28, 0.45, 0.9 + jump);
+  for (const l of lms) { l.x = fx + (l.x - 0.5) * sc; l.y = 0.92 + (l.y - 0.92) * sc; }
   if (settings.players !== '2') return [lms];
   const shift = (dx) => lms.map((l) => ({ x: l.x + dx, y: l.y, visibility: 1 }));
   return [shift(-0.22), shift(0.22)];

@@ -125,7 +125,11 @@ Ideas that fit this engine well: **Wall Dodge** (lean left/right to fit through 
 At the top of `engine.js`, in `CONFIG`:
 
 - `jumpThreshold` / `duckThreshold`: make jump/duck easier (lower) or stricter (higher). Turn on `D` to see the lines.
-- `smoothing`: higher means more responsive and more jitter; lower means smoother with more lag.
+- `smoothing`: how hard small tracking jitters are smoothed (lower = steadier). Real, fast movements always pass straight through.
+- **Reach / auto-framing:** the view zooms and centres on whoever is playing, so a comfortable arm stretch reaches the
+  screen edges whether it's an adult at 10 ft or a 6-year-old. If reaching still feels hard (or too twitchy), set
+  **Arm reach** on the phone (Normal / Easier / Easiest), add `&reach=1.3` to the TV address, or press `[` / `]`
+  on a keyboard. Add `&frame=0` to turn auto-framing off.
 - `hoverSelectTime`: how long to hold a hand over a button to press it.
 - `model`: `'lite'` (fast) or `'full'` (more accurate, needs a faster machine). You can also add `?model=full` to the URL.
 
