@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0820">
+<title>Home Arcade · Phone camera</title>
+<style>
+  :root { --bg:#0b0820; --card:#171233; --acc:#d4ff3a; --txt:#fff; --mut:rgba(255,255,255,.65); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--txt); font-family:system-ui,"Segoe UI",Roboto,sans-serif; }
+  #setup { max-width:520px; margin:0 auto; padding:28px 20px 40px; }
+  h1 { font-size:26px; margin:0 0 4px; } h1 span { color:#00e0ff; }
+  p.sub { color:var(--mut); margin:0 0 24px; }
+  label.l { display:block; font-weight:700; margin:18px 0 8px; }
+  #code { width:100%; font-size:44px; font-weight:900; letter-spacing:.4em; text-align:center; text-transform:uppercase;
+          padding:14px 0 14px .4em; border-radius:16px; border:2px solid #3a3360; background:#120e28; color:var(--acc); }
+  .seg { display:flex; gap:8px; } .seg button { flex:1; padding:12px; border-radius:12px; border:2px solid #3a3360; background:#120e28; color:#fff; font-size:15px; font-weight:600; }
+  .seg button.on { border-color:var(--acc); background:#26300a; }
+  #go { width:100%; margin-top:26px; padding:18px; font-size:20px; font-weight:800; border:0; border-radius:16px; background:var(--acc); color:#111; }
+  #go:disabled { opacity:.4; }
+  .hint { color:var(--mut); font-size:14px; line-height:1.45; margin-top:18px; }
+  #err { color:#ff8080; margin-top:14px; min-height:1em; }
+  #live { display:none; position:fixed; inset:0; background:#000; }
+  #live video, #live canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  #bar { position:absolute; left:0; right:0; bottom:0; padding:14px 14px calc(14px + env(safe-area-inset-bottom)); display:flex; gap:8px; flex-wrap:wrap;
+         background:linear-gradient(transparent, rgba(0,0,0,.85)); }
+  #bar button { flex:1; min-width:30%; padding:12px 6px; border-radius:12px; border:1px solid rgba(255,255,255,.3); background:rgba(20,20,40,.8); color:#fff; font-weight:600; font-size:14px; }
+  #status { position:absolute; top:calc(12px + env(safe-area-inset-top)); left:12px; right:12px; padding:10px 14px; border-radius:12px; background:rgba(0,0,0,.6); font-weight:700; }
+  #status.ok { color:var(--acc); } #status.warn { color:#ffcc66; }
+  #dim { display:none; position:fixed; inset:0; background:#000; color:#333; z-index:5; align-items:center; justify-content:center; font-size:14px; }
+</style>
+</head>
+<body>
+<div id="setup">
+  <h1>Home Arcade <span>camera</span></h1>
+  <p class="sub">This phone watches you; the TV shows the game.</p>
+  <label class="l" for="code">Code shown on the TV</label>
+  <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="····">
+  <label class="l">Camera</label>
+  <div class="seg" id="camSeg"><button data-v="environment" class="on">Back (better)</button><button data-v="user">Front</button></div>
+  <label class="l">Players</label>
+  <div class="seg" id="plSeg"><button data-v="1" class="on">1 player</button><button data-v="2">2 players</button></div>
+  <label class="l">Tracking</label>
+  <div class="seg" id="mdSeg"><button data-v="lite" class="on">Fast</button><button data-v="full">Accurate</button></div>
+  <button id="go">Connect to TV</button>
+  <div id="err"></div>
+  <p class="hint">Turn the phone <b>sideways</b> and lean it under the TV facing the room. Keep it plugged in. With the back camera you won't see this screen while playing — that's fine; the TV shows everything.</p>
+</div>
+
+<div id="live">
+  <video id="vid" playsinline muted></video>
+  <canvas id="ov"></canvas>
+  <div id="status">Starting…</div>
+  <div id="bar">
+    <button id="rotBtn">Rotate ⟳</button>
+    <button id="flipBtn">Switch camera</button>
+    <button id="dimBtn">Dim screen</button>
+    <button id="stopBtn">Disconnect</button>
+  </div>
+</div>
+<div id="dim">Tap to wake · still tracking</div>
+
+<script src="vendor/peerjs.min.js"></script>
+<script src="phone.js"></script>
+</body>
+</html>

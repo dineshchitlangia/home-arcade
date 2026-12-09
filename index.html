@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home Arcade</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0820; overflow: hidden; cursor: crosshair; }
+  canvas { display: block; }
+  video { display: none; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<video id="cam" playsinline muted></video>
+
+<script src="engine.js"></script>
+
+<!-- Games: add one line per game file. Order here = order on the menu. -->
+<script src="games/fruit-slash.js"></script>
+<script src="games/cardio.js"></script>
+<script src="games/hop-duck.js"></script>
+<script src="games/bubble-pop.js"></script>
+
+<script>Arcade.start();</script>
+</body>
+</html>

@@ -1,0 +1,144 @@
+# Home Arcade
+
+A motion-controlled game system for your TV, similar to Nex Playground, with no subscription.
+A camera watches you, Google's MediaPipe Pose tracks 33 body points in the browser,
+and the games are plain JavaScript files you can add, edit or delete.
+
+**Two ways to play:**
+- **Phone as camera (recommended for Fire TV):** a spare phone runs the tracking and sends only joint positions to the TV
+  browser over your Wi-Fi. No webcam or PC needed. See section 0.
+- **Webcam + computer on the TV:** see sections 1–2.
+
+---
+
+## 0. Phone-as-camera setup (Fire TV + Pixel)
+
+The pages must be on an **https://** address, because phones only allow camera access on secure pages. Hosting is free:
+
+**Option A: Netlify Drop (2 minutes)**
+1. On a computer, go to **app.netlify.com/drop** and drag the whole `home-arcade` folder onto the page.
+2. You get an address like `https://something-random.netlify.app`. Create a free account to keep it permanently.
+
+**Option B: GitHub Pages (permanent, easy to update)**
+1. Create a GitHub repo (e.g. `home-arcade`) and upload the contents of this folder.
+2. In the repo, open Settings → Pages → Source: **Deploy from a branch**, branch `main`, folder `/ (root)`.
+3. Your address will be `https://<your-username>.github.io/home-arcade/`.
+
+**On the TV (Silk browser):** open `https://<your-address>/?tv` and bookmark it.
+A QR code and a 4-letter code appear. **The code stays the same**, so you only pair once.
+
+**On the phone (Chrome):** scan the QR code, or open `https://<your-address>/phone.html` and type the code.
+- Pick **Back camera** (much better than the front one), then tap **Connect to TV**.
+- Allow camera access, then lean the phone **sideways** under the TV, facing the room.
+  Any orientation works: it detects which way is up from your body. If the figure on the TV looks sideways, tap **Rotate**.
+- Keep the phone plugged in. **Dim screen** turns the display black while tracking continues.
+- **2 players:** choose it on the phone before connecting. Both players' hands work in Fruit Slash, Bubble Pop and the
+  Cardio hand targets. Jump/duck and knee moves follow player 1.
+
+**How it connects:** the free public PeerJS server introduces the phone and TV to each other.
+After that, pose data (about 1 KB per frame, never video) goes **directly** between them over your Wi-Fi using WebRTC.
+If the phone or TV drops, it reconnects automatically and the game pauses until it's back.
+
+On the TV, use the remote's arrows and Select on menus, or just hover a hand. The **T** key opens the pairing screen
+from webcam mode.
+
+**Included games:** Fruit Slash · Cardio Blast · Hop & Duck · Bubble Pop (also the template for new games)
+
+---
+
+## 1. Hardware
+
+| Part | What to get | Notes |
+|---|---|---|
+| **Camera** | Any 1080p USB webcam. A **wide-angle one (90°+ field of view)** works best in a living room. | A 78° webcam like the Logitech C920 also works; you just need to stand farther back (about 2.5–3.5 m / 8–11 ft). 30 fps is enough and 60 fps feels slightly snappier. Clip it on top of the TV, centred. |
+| **Computer** | Anything that runs Chrome well: an old laptop, a mini PC (Intel N100/N150 class or better), a Mac mini, or a Windows/Linux desktop. | Connect it to the TV with HDMI. Body tracking runs on the GPU and is light (the "lite" model). |
+| **Controller (optional)** | A small wireless keyboard/touchpad or an air mouse. | You can play entirely with your body: hover a hand over a button to press it. A keyboard is still handy for fullscreen and setup. |
+
+**What won't work:** Fire TV, Roku and smart-TV browsers can't use USB webcams.
+A Raspberry Pi 5 *can* run it, but it struggles in a browser. Use a mini PC instead.
+
+**Room tips:** Light the room well (light on you, not behind you). Clear about 2 m × 2 m of floor.
+Hop & Duck and the knee targets work best when the camera can see you from head to knees.
+
+---
+
+## 2. Run it
+
+1. Unzip the folder somewhere on the computer connected to the TV.
+2. Install **Python 3** if it isn't there already (Mac/Linux usually have it; on Windows get it from python.org).
+3. Double-click **`start.bat`** (Windows) or run **`./start.sh`** (Mac/Linux).
+   Chrome opens full screen (kiosk mode). Exit with **Alt+F4** (Windows/Linux) or **Cmd+Q** (Mac).
+4. Step back until your upper body is on screen, then hold a hand over a game tile for about a second.
+
+The first launch needs internet, because the body-tracking library (~10 MB) downloads from a CDN; after that the browser caches it.
+
+**Testing without a camera:** open `index.html?mouse=1`. The mouse becomes your right hand,
+Shift makes it both hands, ↑ = jump, ↓ = duck, K / L = raise knees.
+
+### Keys
+`F` fullscreen · `V` camera view (full / small / hidden) · `S` skeleton on/off · `C` switch camera ·
+`T` phone-camera pairing · `Q` graphics quality (sharp / performance) · `M` mouse mode · `D` debug overlay (shows the jump/duck lines) · `P` or `Space` pause · `Esc` menu · `1–9` start a game
+
+**Body gestures:** hover a hand over a button to press it. Hold **both hands above your head for 3 s** to pause during a game.
+If you leave the camera view, the game pauses by itself.
+
+---
+
+## 3. Add your own game
+
+1. Copy `games/bubble-pop.js` to `games/my-game.js`. Comments at the top of that file explain the whole API.
+2. Change `id`, `title`, `emoji`, and write your `setup` / `update` / `draw`.
+3. Add one line to `index.html`:
+   ```html
+   <script src="games/my-game.js"></script>
+   ```
+4. Reload. The game appears on the menu and keeps its own high score.
+
+The smallest possible game:
+
+```js
+Arcade.register({
+  id: 'touch-the-star', title: 'Touch the Star', emoji: '⭐', duration: 30,
+  setup(api) { api.state.star = { x: api.w / 2, y: api.h / 3 }; },
+  update(api, body) {
+    const s = api.state.star;
+    if (api.hands().some(h => api.dist(h, s) < 60)) {
+      api.addScore(1, s.x, s.y); api.sfx('hit');
+      s.x = api.rand(100, api.w - 100); s.y = api.rand(100, api.h * 0.6);
+    }
+  },
+  draw(api, g) { g.font = api.emojiFont(100); g.textAlign = 'center'; g.textBaseline = 'middle';
+                 g.fillText('⭐', api.state.star.x, api.state.star.y); },
+});
+```
+
+Useful body signals: `api.hands()` (position and speed of every visible hand, including player 2's, each with a `player` index), `body.pts.leftKnee` etc.,
+`body.jumping`, `body.ducking`, and `body.torso` (scale targets to it so they fit kids and adults).
+
+Ideas that fit this engine well: **Wall Dodge** (lean left/right to fit through holes), **Simon Says poses**,
+**Goalkeeper** (block balls), **Whack-a-Mole**, **Mirror Dance**, **Rowing race** (arm cycles), **Jumping-jack counter**.
+
+---
+
+## 4. Tuning
+
+At the top of `engine.js`, in `CONFIG`:
+
+- `jumpThreshold` / `duckThreshold`: make jump/duck easier (lower) or stricter (higher). Turn on `D` to see the lines.
+- `smoothing`: higher means more responsive and more jitter; lower means smoother with more lag.
+- `hoverSelectTime`: how long to hold a hand over a button to press it.
+- `model`: `'lite'` (fast) or `'full'` (more accurate, needs a faster machine). You can also add `?model=full` to the URL.
+
+In Fruit Slash, `minSpeed` sets how hard you have to swipe.
+
+## 5. Troubleshooting
+
+- **"Mouse mode" banner on launch:** either no camera was found (plug it in and press `C`) or there was no internet on first run.
+- **Laggy:** use the `lite` model, close other apps, and make sure Chrome hardware acceleration is on.
+  If the TV can't hold 40 fps, it switches to performance graphics by itself. Press `Q` to toggle,
+  or add `&quality=sharp` / `&quality=low` to the URL.
+- **Phone says "TV not found":** make sure the TV is on the pairing screen (`?tv`) and that the code matches.
+- **Phone connects but the TV shows nobody:** check that the phone status says "1 person". If not, step back or improve the lighting.
+- **Jumps not detected:** stand farther back so your hips are visible, use `D` to watch the lines, and lower `jumpThreshold`.
+- **Wrong camera:** press `C` to cycle cameras. Your choice is remembered.
+- **No sound until you press a key:** that's Chrome's autoplay rule. The launch scripts include a flag that turns it off.
