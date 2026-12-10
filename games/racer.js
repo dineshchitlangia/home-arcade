@@ -1,5 +1,7 @@
 // Turbo Racer (car) and Bike Rush (bicycle) — arcade pseudo-3D road racing.
-//  Car:  hold an imaginary steering wheel with both hands and turn it. The car accelerates by itself.
+//  Car:  hold an imaginary steering wheel with both hands and turn it. Wheel at chest height = full speed,
+//        lower it toward your belly to slow down, drop your hands to brake.
+//  Both: JUMP for a few seconds of turbo boost (then it recharges).
 //  Bike: jog in place to pedal (faster jogging = faster bike) and lean left/right to steer.
 // Collect coins, avoid traffic, stay on the road.
 (() => {
@@ -27,11 +29,14 @@ function steerInput(api, body) {
   if (!body.present) return { s: 0, mode: 'none' };
   const L = body.pts.leftHand, R = body.pts.rightHand, T = body.torso || 100;
   const hipY = body.hipMid ? body.hipMid.y : body.shoulderMid.y + T;
-  const handsUp = L && R && L.y < hipY - 0.15 * T && R.y < hipY - 0.15 * T && Math.abs(R.x - L.x) > 0.4 * T;
+  // hands count as "on the wheel" once they're clearly above the hips (relaxed arms hang about hip level)
+  const handsUp = L && R && L.y < hipY - 0.2 * T && R.y < hipY - 0.2 * T && Math.abs(R.x - L.x) > 0.4 * T;
   const dz = (v, d) => (Math.abs(v) < d ? 0 : (v - Math.sign(v) * d) / (1 - d));
   if (handsUp) {
     const ang = Math.atan2(R.y - L.y, R.x - L.x);                       // wheel angle (radians)
-    return { s: U.clamp(dz(ang / 0.65, 0.08), -1, 1), mode: 'wheel', ang };
+    // wheel height: 0 = at the hips, 1 = at the shoulders
+    const span = Math.max(hipY - body.shoulderMid.y, 10), height = (hipY - (L.y + R.y) / 2) / span;
+    return { s: U.clamp(dz(ang / 0.65, 0.08), -1, 1), mode: 'wheel', ang, height };
   }
   const ls = body.pts.leftShoulder, rs = body.pts.rightShoulder;
   const tilt = Math.atan2(rs.y - ls.y, rs.x - ls.x);
@@ -48,17 +53,37 @@ function makeRacer(kind) {
       const s = api.state;
       s.curves = buildRoad(); s.pos = 0; s.speed = 0; s.x = 0; s.steer = 0; s.coins = 0; s.crashT = 0; s.pedal = 0;
       s.traffic = []; s.items = []; s.nextSpawn = SEG * 40; s.dist = 0; s.offroad = 0;
+      s.throttle = 0; s.turboT = 0; s.turboCd = 0; s.wasJumping = false; s.turbos = 0;
     },
     update(api, body, dt) {
       const s = api.state;
       const inp = steerInput(api, body);
       s.inputMode = inp.mode; s.wheelAng = inp.ang || 0;
       s.steer += (inp.s - s.steer) * Math.min(1, dt * 8);
+      // turbo: jump to boost for 3 s, then it recharges for 5 s
+      if (s.turboT > 0) s.turboT -= dt; else if (s.turboCd > 0) s.turboCd -= dt;
+      const jumped = body.present && body.jumping && !s.wasJumping; s.wasJumping = body.present && body.jumping;
+      if (jumped && s.turboT <= 0 && s.turboCd <= 0) {
+        s.turboT = 3; s.turboCd = 5; s.turbos++;
+        api.sfx('combo'); api.tone(200, 0.6, 'sawtooth', 0.12, 900); api.shake(8);
+        api.floatText('TURBO!', api.w / 2, api.h * 0.3, '#ffb703', api.h * 0.09);
+      }
       // speed
-      let target = bike ? (body.run > 0.05 ? MAX * (0.35 + 0.65 * body.run) : 0) : MAX;
+      let target;
+      if (bike) target = body.run > 0.05 ? MAX * (0.35 + 0.65 * body.run) : 0;
+      else {
+        // gas = how high you hold the wheel (chest = full, belly = slow); no wheel = brake
+        let want = 0;
+        if (body.mode === 'mouse') want = 1;                          // keyboard test mode: always drive
+        else if (inp.mode === 'wheel') want = U.clamp(0.25 + (inp.height - 0.2) / 0.45 * 0.75, 0.25, 1);   // belly ≈ slow, chest = full
+        s.throttle += (want - s.throttle) * Math.min(1, dt * 5);
+        target = MAX * s.throttle;
+      }
+      const turbo = s.turboT > 0;
+      if (turbo) target = MAX * 1.5;
       if (Math.abs(s.x) > 1) { target = Math.min(target, MAX * 0.3); s.offroad += dt; }
       if (s.crashT > 0) { s.crashT -= dt; target = Math.min(target, MAX * 0.25); }
-      const acc = target > s.speed ? MAX * (bike ? 0.5 : 0.35) : MAX * 0.8;
+      const acc = target > s.speed ? MAX * (turbo ? 1.2 : bike ? 0.5 : 0.4) : MAX * (bike ? 0.8 : 0.6);
       s.speed += U.clamp(target - s.speed, -acc * dt, acc * dt);
       const sp = s.speed / MAX;
       s.pos += s.speed * dt; s.dist += s.speed * dt / SEG * 5; s.pedal += s.speed * dt / SEG * 0.6;
@@ -97,7 +122,7 @@ function makeRacer(kind) {
       api.status = `${Math.round(s.dist)} m · 🪙 ${s.coins}`;
     },
     draw(api, g) { drawRoad(api, g, api.state, bike, MAX); },
-    summary(api) { const s = api.state; return `${(s.dist / 1000).toFixed(2)} km · ${s.coins} coins`; },
+    summary(api) { const s = api.state; return `${(s.dist / 1000).toFixed(2)} km · ${s.coins} coins · ${s.turbos} turbo${s.turbos === 1 ? '' : 's'}`; },
   };
 }
 
@@ -162,7 +187,12 @@ function drawRoad(api, g, s, bike, MAX) {
   // drawn at the same depth where collisions happen, so crashes line up with what you see
   const pScale = DEPTH * CAM_H / PLAYER_Z, px = W / 2, py = horizon + pScale * (H - horizon) * 0.9, pw = ROAD * pScale / CAM_H * (W / 2);
   if (bike) drawBike(g, px, py, pw * 0.75, s.steer, s.pedal, s.crashT > 0);
-  else drawCarRear(g, px, py, pw * 0.42, s.crashT > 0 && Math.floor(s.crashT * 10) % 2 ? '#fff' : '#ff006e', s.steer, s.crashT > 0 ? '😵' : '🐶');
+  else {
+    drawCarRear(g, px, py, pw * 0.42, s.crashT > 0 && Math.floor(s.crashT * 10) % 2 ? '#fff' : '#ff006e', s.steer, s.crashT > 0 ? '😵' : s.turboT > 0 ? '😆' : '🐶');
+    if (s.turboT > 0) drawFlames(g, px, py, pw * 0.42, api.elapsed);
+  }
+  if (bike && s.turboT > 0) drawFlames(g, px, py + pw * 0.02, pw * 0.25, api.elapsed);
+  if (s.turboT > 0) speedLines(g, W, H, horizon, api.elapsed);
   // speedo + input hint
   const kmh = Math.round((s.speed / MAX) * (bike ? 45 : 240));
   g.fillStyle = 'rgba(0,0,0,0.5)'; api.roundRect(g, W * 0.03, H * 0.82, W * 0.16, H * 0.13, 16); g.fill();
@@ -175,10 +205,55 @@ function drawRoad(api, g, s, bike, MAX) {
   g.beginPath(); g.arc(0, 0, wr, 0, Math.PI * 2); g.stroke();
   g.beginPath(); g.moveTo(-wr, 0); g.lineTo(wr, 0); g.moveTo(0, 0); g.lineTo(0, wr); g.stroke(); g.restore();
   g.font = api.font(H * 0.02, 700); g.fillStyle = '#fff'; g.fillText(s.inputMode === 'wheel' ? 'WHEEL' : s.inputMode === 'lean' ? 'LEAN' : '', wx, wy + wr + H * 0.03);
+  // turbo meter
+  {
+    const x = W * 0.03, y = H * 0.73, w = W * 0.16, h = H * 0.05;
+    g.fillStyle = 'rgba(0,0,0,0.5)'; roundRect(g, x, y, w, h, 12); g.fill();
+    const ready = s.turboT <= 0 && s.turboCd <= 0;
+    const fill = s.turboT > 0 ? s.turboT / 3 : ready ? 1 : 1 - s.turboCd / 5;
+    g.fillStyle = s.turboT > 0 ? '#ff5400' : ready ? '#ffb703' : '#6c757d'; roundRect(g, x, y, w * fill, h, 12); g.fill();
+    g.fillStyle = '#fff'; g.font = api.font(h * 0.5, 900); g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (ready) g.globalAlpha = 0.7 + 0.3 * Math.sin(api.elapsed * 8);
+    g.fillText(s.turboT > 0 ? '🔥 TURBO!' : ready ? '⬆ JUMP = TURBO' : 'Recharging…', x + w / 2, y + h / 2);
+    g.globalAlpha = 1; g.textBaseline = 'alphabetic';
+  }
+  // gas pedal (car): shows how much speed your wheel height is asking for
+  if (!bike) {
+    const x = W * 0.205, y = H * 0.73, w = W * 0.018, h = H * 0.22;
+    g.fillStyle = 'rgba(0,0,0,0.5)'; roundRect(g, x, y, w, h, 8); g.fill();
+    g.fillStyle = s.throttle > 0.05 ? '#06d6a0' : '#ff4d4d'; roundRect(g, x, y + h * (1 - Math.max(s.throttle, 0.04)), w, h * Math.max(s.throttle, 0.04), 8); g.fill();
+    g.fillStyle = '#fff'; g.font = api.font(H * 0.018, 800); g.textAlign = 'center'; g.fillText('GAS', x + w / 2, y + h + H * 0.025);
+    if (s.inputMode !== 'wheel' && api.elapsed > 1.5 && s.turboT <= 0) {
+      g.fillStyle = '#ffe66d'; g.font = api.font(H * 0.06, 900);
+      g.fillText('HOLD THE WHEEL TO DRIVE! 🚗', W / 2, H * 0.3);
+      g.font = api.font(H * 0.032, 700); g.fillStyle = '#fff';
+      g.fillText('Hands up high = fast · lower = slow · hands down = brake', W / 2, H * 0.36);
+    }
+  }
   if (bike && s.speed < MAX * 0.15 && api.elapsed > 1) { g.fillStyle = '#ffe66d'; g.font = api.font(H * 0.065, 900); g.fillText('JOG IN PLACE TO PEDAL!', W / 2, H * 0.3); }
   if (Math.abs(s.x) > 1) { g.fillStyle = '#ff6b6b'; g.font = api.font(H * 0.05, 900); g.fillText(s.x > 0 ? '⬅ BACK ON THE ROAD' : 'BACK ON THE ROAD ➡', W / 2, H * 0.36); }
 }
 
+function drawFlames(g, x, y, w, t) {
+  for (const side of [-0.15, 0.15]) {          // twin exhausts under the bumper, flames shooting toward you
+    const fx = x + side * w, fy = y - w * 0.2, len = w * (0.45 + 0.15 * Math.sin(t * 40 + side * 30));
+    g.fillStyle = '#333'; g.beginPath(); g.ellipse(fx, fy, w * 0.04, w * 0.025, 0, 0, Math.PI * 2); g.fill();
+    for (const [col, k] of [['#ff5400', 1], ['#ffbd00', 0.65], ['#fff3b0', 0.35]]) {
+      g.fillStyle = col; g.beginPath(); g.moveTo(fx - w * 0.06 * k, fy); g.lineTo(fx + w * 0.06 * k, fy); g.lineTo(fx + Math.sin(t * 30 + side * 20) * w * 0.03, fy + len * k); g.closePath(); g.fill();
+    }
+  }
+}
+function speedLines(g, W, H, horizon, t) {
+  g.save(); g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 3;
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2 + 0.3, r0 = ((t * 2.5 + i * 0.37) % 1) * W * 0.5 + W * 0.15;
+    const cx = W / 2, cy = horizon;
+    const x1 = cx + Math.cos(a) * r0, y1 = cy + Math.sin(a) * r0 * 0.6;
+    if (y1 < 0 || y1 > H) continue;
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(cx + Math.cos(a) * (r0 + W * 0.08), cy + Math.sin(a) * (r0 + W * 0.08) * 0.6); g.stroke();
+  }
+  g.restore();
+}
 function quad(g, x1, y1, w1, x2, y2, w2, color) {
   g.fillStyle = color; g.beginPath();
   g.moveTo(x1 - w1, y1); g.lineTo(x2 - w2, y2); g.lineTo(x2 + w2, y2); g.lineTo(x1 + w1, y1); g.closePath(); g.fill();
@@ -224,12 +299,12 @@ const U = { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) };
 
 Arcade.register({
   id: 'turbo-racer', title: 'Turbo Racer', emoji: '🏎️', blurb: 'Grab an invisible steering wheel and race!',
-  howTo: 'Hold both hands out like a steering wheel and turn it. The car speeds up by itself. Grab coins, dodge cars, stay on the road!',
-  duration: 90, showSkeleton: false, music: 'race', ...makeRacer('car'),
+  howTo: 'Hold both hands out like a steering wheel and turn it. Hold it up high to go fast, lower it to slow down, drop your hands to brake. JUMP for turbo!',
+  duration: 90, calibrate: true, showSkeleton: false, music: 'race', ...makeRacer('car'),
 });
 Arcade.register({
   id: 'bike-rush', title: 'Bike Rush', emoji: '🚴', blurb: 'Jog to pedal, lean to steer!',
-  howTo: 'Jog in place to pedal — faster legs, faster bike. Lean left and right to steer (or hold the handlebars and turn them).',
+  howTo: 'Jog in place to pedal — faster legs, faster bike. Lean left and right to steer (or hold the handlebars and turn them). JUMP for turbo!',
   duration: 90, calibrate: true, showSkeleton: false, music: 'race', ...makeRacer('bike'),
 });
 })();

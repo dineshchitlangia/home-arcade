@@ -153,6 +153,13 @@ function fakePoses(t) {
     lms[25].y -= lift(0); lms[26].y -= lift(1); lms[27].y -= lift(0) * 0.9; lms[28].y -= lift(1) * 0.9;
     lms[15].y += lift(1) * 0.4; lms[16].y += lift(0) * 0.4;       // gentle arm swing
   }
+  // Test mode "wheel": ?still=1&wheel=<height: 0 hips .. 1 shoulders>&jumps=1 (hop every ~5 s)
+  if (params.has('wheel')) {
+    const wy = 0.6 - +params.get('wheel') * 0.24;
+    set(15, 0.58, wy); set(16, 0.42, wy); set(19, 0.59, wy - 0.01); set(20, 0.41, wy - 0.01);
+    set(13, 0.62, wy + 0.08); set(14, 0.38, wy + 0.08);
+  }
+  if (params.has('jumps') && (t % 5) < 0.35) for (const l of lms) l.y -= 0.07;
   const nz = +(params.get('noise') || 0);
   if (nz) for (const l of lms) { l.x += (Math.random() - 0.5) * 2 * nz; l.y += (Math.random() - 0.5) * 2 * nz; }
   for (const l of lms) { l.x = fx + (l.x - 0.5) * sc; l.y = 0.92 + (l.y - 0.92) * sc; }
