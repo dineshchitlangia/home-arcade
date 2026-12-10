@@ -54,6 +54,7 @@ from webcam mode.
 | 🏅 100 m Hurdles | Jog to run, jump over each hurdle. Miss one and you stumble. | 1–2 |
 | 🏎️ Turbo Racer | Hold an invisible steering wheel and turn it. Wheel up at chest = full speed, lower toward your belly = slower, hands down = brake. **Jump for turbo!** Collect coins, dodge animal drivers. | 1 |
 | 🚴 Bike Rush | Jog in place to pedal, lean left/right to steer. **Jump for turbo!** | 1 |
+| 🦆 Duck Hunt | Ducks and geese flap around the sky. Raised hands are crosshairs; punch or push your palm at a bird to knock it out (like Cardio Blast targets): POW! Rocky the raccoon collects your catch. Golden ducks = 5 points. | 1–2 |
 | 🎳 Bowling | Lean to aim, then swing your arm down and forward to bowl. 5 frames, real scoring; 2 players take turns as Bear and Tiger. | 1–2 |
 
 On menus, **raise** a hand and hold it over a tile; hands resting at your sides never press anything.

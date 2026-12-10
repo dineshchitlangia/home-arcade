@@ -139,6 +139,7 @@ const MUSIC_STYLES = {
   workout: { bpm: 112, chords: [[45, 'm'], [41, 'M'], [48, 'M'], [43, 'M']], kick: 'x...x...x...x...', snare: '....x.......x...', hat: '..x...x...x...x.', bass: 'x..xx..xx..xx..x', lead: 'square', density: 0.4, seed: 21 },
   race:    { bpm: 150, chords: [[40, 'm'], [48, 'M'], [43, 'M'], [50, 'M']], kick: 'x...x...x...x...', snare: '....x.......x..x', hat: 'xxxxxxxxxxxxxxxx', bass: 'x.x.x.x.x.x.x.x.', lead: 'sawtooth', density: 0.55, seed: 5 },
   sports:  { bpm: 140, chords: [[48, 'M'], [41, 'M'], [43, 'M'], [48, 'M']], kick: 'x...x...x...x...', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.', bass: 'x...x.x.x...x.x.', lead: 'square', density: 0.45, seed: 13 },
+  meadow:  { bpm: 118, chords: [[43, 'M'], [48, 'M'], [43, 'M'], [50, 'M']], kick: 'x.......x.......', snare: '....x.......x...', hat: '..x...x...x...x.', bass: 'x...x...x...x...', lead: 'triangle', density: 0.45, arp: true, seed: 29 },
   bowling: { bpm: 96,  chords: [[50, 'm'], [43, 'M'], [48, 'M'], [45, 'M']], kick: 'x.....x...x.....', snare: '....x.......x...', hat: 'x..x..x.x..x..x.', bass: 'x..x..x.x..x..x.', lead: 'triangle', density: 0.3, seed: 17 },
 };
 const Music = {
