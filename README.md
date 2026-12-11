@@ -1,6 +1,6 @@
 # Home Arcade
 
-A motion-controlled game system for your TV, similar to Nex Playground, with no subscription.
+A motion-controlled game system for your TV. No subscription, no dedicated hardware, no data storage.
 A camera watches you, Google's MediaPipe Pose tracks 33 body points in the browser,
 and the games are plain JavaScript files you can add, edit or delete.
 
