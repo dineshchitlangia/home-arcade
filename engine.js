@@ -140,6 +140,7 @@ const MUSIC_STYLES = {
   race:    { bpm: 150, chords: [[40, 'm'], [48, 'M'], [43, 'M'], [50, 'M']], kick: 'x...x...x...x...', snare: '....x.......x..x', hat: 'xxxxxxxxxxxxxxxx', bass: 'x.x.x.x.x.x.x.x.', lead: 'sawtooth', density: 0.55, seed: 5 },
   sports:  { bpm: 140, chords: [[48, 'M'], [41, 'M'], [43, 'M'], [48, 'M']], kick: 'x...x...x...x...', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.', bass: 'x...x.x.x...x.x.', lead: 'square', density: 0.45, seed: 13 },
   meadow:  { bpm: 118, chords: [[43, 'M'], [48, 'M'], [43, 'M'], [50, 'M']], kick: 'x.......x.......', snare: '....x.......x...', hat: '..x...x...x...x.', bass: 'x...x...x...x...', lead: 'triangle', density: 0.45, arp: true, seed: 29 },
+  battle:  { bpm: 150, chords: [[45, 'm'], [41, 'M'], [43, 'M'], [40, 'm']], kick: 'x..xx...x..xx...', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.', bass: 'xx.xx.x.xx.xx.x.', lead: 'sawtooth', density: 0.5, seed: 41 },
   bowling: { bpm: 96,  chords: [[50, 'm'], [43, 'M'], [48, 'M'], [45, 'M']], kick: 'x.....x...x.....', snare: '....x.......x...', hat: 'x..x..x.x..x..x.', bass: 'x..x..x.x..x..x.', lead: 'triangle', density: 0.3, seed: 17 },
 };
 const Music = {
@@ -224,6 +225,17 @@ function wantedMusic() {
 
 // ---------------------------------------------------------------- state
 const games = [];
+// Grown-up games (hidden: true) only show after a parent unlocks them. Unlock lasts until you go back to the menu.
+//   remote/keyboard on the menu: ↑ ↑ ↓ ↓ ← → ← →   ·   click/tap the HOME ARCADE title 5 times   ·   ?grownup=1 (always on)
+const GROWNUP_ALWAYS = new URLSearchParams(location.search).get('grownup') === '1';
+const SECRET = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright'];
+let grownup = GROWNUP_ALWAYS, secretKeys = [], titleTaps = [];
+function visibleGames() { return games.filter((gm) => !gm.hidden || grownup); }
+function setGrownup(v) {
+  grownup = v || GROWNUP_ALWAYS; S.menuFocus = 0; S.hover = {};
+  banner(grownup ? '🔓 Grown-up games unlocked (until you return to the menu)' : '🔒 Grown-up games hidden', 3);
+  Sfx.play(grownup ? 'combo' : 'select');
+}
 const S = {
   scene: 'loading', msg: 'Loading…', game: null, countdown: 0, paused: false, autoPaused: false,
   videoMode: 0, skeleton: true, debug: false, banner: '', bannerT: 0,
@@ -656,6 +668,11 @@ function soundBlocked() { return !Sfx.ctx || Sfx.ctx.state !== 'running'; }
 
 canvas.addEventListener('mousedown', (e) => {
   Sfx.ensure();
+  if (S.scene === 'menu' && e.clientY < H * 0.16 && Math.abs(e.clientX - W / 2) < W * 0.3) {   // secret: 5 quick taps on the title
+    const t = performance.now(); titleTaps = [...titleTaps.filter((x) => t - x < 3000), t];
+    if (titleTaps.length >= 5) { titleTaps = []; setGrownup(!grownup); }
+    return;
+  }
   for (const btn of currentButtons()) {
     if (e.clientX >= btn.x && e.clientX <= btn.x + btn.w && e.clientY >= btn.y && e.clientY <= btn.y + btn.h) { Sfx.play('select'); btn.onSelect(); return; }
   }
@@ -665,6 +682,10 @@ window.addEventListener('keydown', (e) => {
   keys.add(e.key); mouse.shift = e.shiftKey; Sfx.ensure();
   if (['ArrowUp', 'ArrowDown', ' '].includes(e.key)) e.preventDefault();
   const k = e.key.toLowerCase();
+  if (S.scene === 'menu' && k.startsWith('arrow')) {
+    secretKeys = [...secretKeys, k].slice(-SECRET.length);
+    if (secretKeys.join() === SECRET.join()) { secretKeys = []; setGrownup(!grownup); return; }
+  }
   if (k === 'f') { if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); else document.exitFullscreen(); }
   else if (k === 'v') { S.videoMode = (S.videoMode + 1) % 3; banner(['Camera: full background', 'Camera: small window', 'Camera: hidden'][S.videoMode], 2); }
   else if (k === 's') { S.skeleton = !S.skeleton; }
@@ -685,10 +706,11 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'escape' || k === 'backspace') { if (S.scene !== 'pairing' || link.connected) goMenu(); }
   else if (k === 'p' || (k === ' ' && S.scene === 'playing')) { if (S.scene === 'playing') S.paused = !S.paused; }
   else if (S.scene === 'menu') {
-    if (/^[1-9]$/.test(k) && games[+k - 1]) startGame(games[+k - 1]);
-    else if (k === 'arrowright') S.menuFocus = (S.menuFocus + 1) % games.length;
-    else if (k === 'arrowleft') S.menuFocus = (S.menuFocus - 1 + games.length) % games.length;
-    else if (k === 'enter' || k === ' ') startGame(games[S.menuFocus]);
+    const vg = visibleGames();
+    if (/^[1-9]$/.test(k) && vg[+k - 1]) startGame(vg[+k - 1]);
+    else if (k === 'arrowright') S.menuFocus = (S.menuFocus + 1) % vg.length;
+    else if (k === 'arrowleft') S.menuFocus = (S.menuFocus - 1 + vg.length) % vg.length;
+    else if ((k === 'enter' || k === ' ') && vg[S.menuFocus]) startGame(vg[S.menuFocus]);
   } else if (S.scene === 'results' && (k === 'enter' || k === ' ')) startGame(S.game);
   else if (S.scene === 'pairing' && (k === 'enter' || k === ' ')) { if (link.connected) goMenu(); }
 });
@@ -750,16 +772,17 @@ function endGame() {
   S.scene = 'results'; S.resultsT = 0; S.hover = {};
   Sfx.play('end');
 }
-function goMenu() { S.scene = 'menu'; S.game = null; S.hover = {}; S.paused = false; }
+function goMenu() { if (grownup && !GROWNUP_ALWAYS) { grownup = false; S.menuFocus = 0; } S.scene = 'menu'; S.game = null; S.hover = {}; S.paused = false; }
 
 // hover-to-press buttons (work with hands, mouse click, or keyboard)
 function menuButtons() {
-  const n = games.length, cols = Math.min(Math.max(n, 1), n > 8 ? 5 : 4), rows = Math.ceil(n / cols);
+  const vg = visibleGames();
+  const n = vg.length, cols = Math.min(Math.max(n, 1), n > 8 ? 5 : 4), rows = Math.ceil(n / cols);
   const gap = W * 0.025;
   const tw = Math.min((W * 0.86 - gap * (cols - 1)) / cols, H * 0.4);
   const th = Math.min(tw * 0.95, (H * 0.52 - gap * (rows - 1)) / rows);
   const x0 = (W - (cols * tw + (cols - 1) * gap)) / 2, y0 = H * 0.23;
-  const btns = games.map((gm, i) => ({ id: 'g:' + gm.id, x: x0 + (i % cols) * (tw + gap), y: y0 + Math.floor(i / cols) * (th + gap), w: tw, h: th, game: gm, focus: i === S.menuFocus, onSelect: () => startGame(gm) }));
+  const btns = vg.map((gm, i) => ({ id: 'g:' + gm.id, x: x0 + (i % cols) * (tw + gap), y: y0 + Math.floor(i / cols) * (th + gap), w: tw, h: th, game: gm, focus: i === S.menuFocus, onSelect: () => startGame(gm) }));
   btns.push({ id: 'music', x: W * 0.87, y: H * 0.045, w: W * 0.1, h: H * 0.13, icon: Music.on ? '🎵' : '🔇', label: Music.on ? 'Music on' : 'Music off', onSelect: () => Music.setOn(!Music.on) });
   return btns;
 }

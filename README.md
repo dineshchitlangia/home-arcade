@@ -59,6 +59,17 @@ from webcam mode.
 
 On menus, **raise** a hand and hold it over a tile; hands resting at your sides never press anything.
 
+**Grown-up games (hidden):** 🐉 **Dragon Brawl** isn't on the normal menu, so kids won't stumble into it.
+Punch and kick Grumbolt the dragon before the 90 s clock runs out. Fast punches hurt him (head hits are critical), kick when he
+lands (he's out of kick range while flying), break his wing-block with 4 hits, and dodge fireballs: step aside, or duck high
+fire / jump low fire. 5 hearts. To show it on the menu:
+- **Remote or keyboard** on the menu: ↑ ↑ ↓ ↓ ← → ← →
+- **Click/tap the HOME ARCADE title 5 times** quickly (Silk's on-screen pointer works)
+- Or open the site with `?grownup=1` (always shows them, for a bookmark)
+
+Unlocking lasts until you go back to the menu, then it hides again. Enter the code again to hide it straight away.
+To hide any game of your own, add `hidden: true` to its `Arcade.register({...})`.
+
 **Sound and music:** every game has its own background music, generated live in the browser (no music files).
 Turn it on or off with the 🎵 button in the menu's top-right corner (hover a raised hand over it) or the `N` key;
 the choice is remembered. On the TV, press **OK** on the remote once after the page loads: browsers keep all sound
