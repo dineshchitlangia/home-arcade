@@ -67,8 +67,11 @@ fire / jump low fire. 5 hearts. To show it on the menu:
 - **Click/tap the HOME ARCADE title 5 times** quickly (Silk's on-screen pointer works)
 - Or open the site with `?grownup=1` (always shows them, for a bookmark)
 
+Before each fight you pick a difficulty: **Easy** (default), **Medium**, **Hard** or **Very hard**. He gets more health, moves
+and fires faster, blocks more, and you get fewer hearts. Tune the `LEVELS` table at the top of `games/dragon-brawl.js`.
 Unlocking lasts until you go back to the menu, then it hides again. Enter the code again to hide it straight away.
-To hide any game of your own, add `hidden: true` to its `Arcade.register({...})`.
+To hide any game of your own, add `hidden: true` to its `Arcade.register({...})`. To give a game a difficulty screen,
+add `levels: ['Easy', 'Medium', 'Hard']` and read `api.level` (0, 1, 2…) in `setup()`.
 
 **Sound and music:** every game has its own background music, generated live in the browser (no music files).
 Turn it on or off with the 🎵 button in the menu's top-right corner (hover a raised hand over it) or the `N` key;

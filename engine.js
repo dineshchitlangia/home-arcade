@@ -218,7 +218,7 @@ const Music = {
   },
 };
 function wantedMusic() {
-  if (S.scene === 'menu' || S.scene === 'pairing') return 'menu';
+  if (S.scene === 'menu' || S.scene === 'pairing' || S.scene === 'level') return 'menu';
   if ((S.scene === 'countdown' || S.scene === 'playing') && S.game) return S.game.music || 'arcade';
   return null;   // results: let the end jingle play
 }
@@ -707,10 +707,16 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'p' || (k === ' ' && S.scene === 'playing')) { if (S.scene === 'playing') S.paused = !S.paused; }
   else if (S.scene === 'menu') {
     const vg = visibleGames();
-    if (/^[1-9]$/.test(k) && vg[+k - 1]) startGame(vg[+k - 1]);
+    if (/^[1-9]$/.test(k) && vg[+k - 1]) chooseGame(vg[+k - 1]);
     else if (k === 'arrowright') S.menuFocus = (S.menuFocus + 1) % vg.length;
     else if (k === 'arrowleft') S.menuFocus = (S.menuFocus - 1 + vg.length) % vg.length;
-    else if ((k === 'enter' || k === ' ') && vg[S.menuFocus]) startGame(vg[S.menuFocus]);
+    else if ((k === 'enter' || k === ' ') && vg[S.menuFocus]) chooseGame(vg[S.menuFocus]);
+  } else if (S.scene === 'level') {
+    const n = S.game.levels.length;
+    if (/^[1-9]$/.test(k) && +k <= n) startGame(S.game, +k - 1);
+    else if (k === 'arrowright') S.levelFocus = (S.levelFocus + 1) % n;
+    else if (k === 'arrowleft') S.levelFocus = (S.levelFocus - 1 + n) % n;
+    else if (k === 'enter' || k === ' ') startGame(S.game, S.levelFocus);
   } else if (S.scene === 'results' && (k === 'enter' || k === ' ')) startGame(S.game);
   else if (S.scene === 'pairing' && (k === 'enter' || k === ' ')) { if (link.connected) goMenu(); }
 });
@@ -737,7 +743,7 @@ const api = {
   get musicOn() { return Music.on && !!Music.style; },
   get best() { return S.game ? S.best[S.game.id] || 0 : 0; },   // this game's saved best score
   get players() { return bodies.filter((b) => b.present).length; },
-  elapsed: 0, score: 0, status: '', state: {}, config: CONFIG,
+  elapsed: 0, score: 0, level: 0, levelName: '', status: '', state: {}, config: CONFIG,
   hands,
   addScore(n, x, y, color) { api.score = Math.max(0, api.score + n); if (x != null) floatText((n > 0 ? '+' : '') + n, x, y, color || (n >= 0 ? '#fff' : '#ff6b6b')); },
   end() { endGame(); },
@@ -752,7 +758,31 @@ const api = {
 function safe(fn) { try { return fn(); } catch (e) { console.error(e); S.error = (S.game ? S.game.id + ': ' : '') + e.message; banner('Game error: ' + S.error, 8); return undefined; } }
 
 // ---------------------------------------------------------------- scenes
-function startGame(def) {
+// Games can offer difficulty levels: levels: ['Easy', 'Medium', 'Hard', 'Very hard'] (first = default).
+// Picking the game shows a level screen; the game reads api.level (0, 1, 2…) and api.levelName in setup().
+function chooseGame(def) {
+  if (!def.levels || !def.levels.length) { startGame(def); return; }
+  S.game = def; S.scene = 'level'; S.levelFocus = 0; S.hover = {}; Sfx.play('select');
+}
+function levelButtons() {
+  const L = S.game.levels, n = L.length, gap = W * 0.025, bw = Math.min((W * 0.84 - gap * (n - 1)) / n, H * 0.42), bh = H * 0.3;
+  const x0 = (W - (n * bw + (n - 1) * gap)) / 2;
+  const icons = ['🙂', '😤', '🔥', '💀', '👑', '⚡'];
+  const btns = L.map((name, i) => ({ id: 'lv' + i, x: x0 + i * (bw + gap), y: H * 0.3, w: bw, h: bh, icon: icons[i] || '⭐', label: name + (i === 0 ? ' (default)' : ''), focus: i === S.levelFocus, onSelect: () => startGame(S.game, i) }));
+  btns.push({ id: 'back', x: W * 0.03, y: H * 0.045, w: W * 0.12, h: H * 0.15, icon: '🏠', label: 'Back', onSelect: goMenu });
+  return btns;
+}
+function drawLevelSelect() {
+  g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 0, W, H);
+  bigText(`${S.game.emoji || ''} ${S.game.title}`, H * 0.1, H * 0.07, '#fff');
+  bigText('Choose difficulty', H * 0.2, H * 0.04, 'rgba(255,255,255,0.8)', 600);
+  for (const b of levelButtons()) drawButton(b);
+}
+function bestKey(def, level) { return def.levels && level ? `${def.id}:${level}` : def.id; }
+function startGame(def, level) {
+  if (level != null) api.level = level;
+  else if (S.game !== def) api.level = 0;
+  api.levelName = def.levels ? def.levels[api.level] || def.levels[0] : '';
   S.game = def; S.scene = 'countdown'; S.countdown = def.calibrate ? 4 : 3; S.paused = false; S.autoPaused = false;
   api.state = {}; api.score = 0; api.status = ''; api.elapsed = 0; particles.length = 0; floats.length = 0; S.hover = {};
   safe(() => def.setup && def.setup(api));
@@ -766,7 +796,7 @@ function isBetter(def, v, prev) {
 }
 function endGame() {
   if (S.scene !== 'playing') return;
-  const id = S.game.id, prev = S.best[id] || 0, better = isBetter(S.game, api.score, prev);
+  const id = bestKey(S.game, api.level), prev = S.best[id] || 0, better = isBetter(S.game, api.score, prev);
   S.lastResult = { score: api.score, best: better ? api.score : prev, isBest: better, extra: (S.game.summary && safe(() => S.game.summary(api))) || '' };
   if (better && !S.game.noBestFor?.(api)) { S.best[id] = api.score; saveBest(); }
   S.scene = 'results'; S.resultsT = 0; S.hover = {};
@@ -782,7 +812,7 @@ function menuButtons() {
   const tw = Math.min((W * 0.86 - gap * (cols - 1)) / cols, H * 0.4);
   const th = Math.min(tw * 0.95, (H * 0.52 - gap * (rows - 1)) / rows);
   const x0 = (W - (cols * tw + (cols - 1) * gap)) / 2, y0 = H * 0.23;
-  const btns = vg.map((gm, i) => ({ id: 'g:' + gm.id, x: x0 + (i % cols) * (tw + gap), y: y0 + Math.floor(i / cols) * (th + gap), w: tw, h: th, game: gm, focus: i === S.menuFocus, onSelect: () => startGame(gm) }));
+  const btns = vg.map((gm, i) => ({ id: 'g:' + gm.id, x: x0 + (i % cols) * (tw + gap), y: y0 + Math.floor(i / cols) * (th + gap), w: tw, h: th, game: gm, focus: i === S.menuFocus, onSelect: () => chooseGame(gm) }));
   btns.push({ id: 'music', x: W * 0.87, y: H * 0.045, w: W * 0.1, h: H * 0.13, icon: Music.on ? '🎵' : '🔇', label: Music.on ? 'Music on' : 'Music off', onSelect: () => Music.setOn(!Music.on) });
   return btns;
 }
@@ -803,6 +833,7 @@ function pauseButtons() {
 function currentButtons() {
   if (S.scene === 'menu') return menuButtons();
   if (S.scene === 'results') return resultButtons();
+  if (S.scene === 'level') return levelButtons();
   if (S.scene === 'playing' && S.paused) return pauseButtons();
   return [];
 }
@@ -837,6 +868,7 @@ function update(dt) {
   removeDead(particles); removeDead(floats);
 
   if (S.scene === 'menu') updateButtons(menuButtons(), dt);
+  else if (S.scene === 'level') updateButtons(levelButtons(), dt);
   else if (S.scene === 'results') { S.resultsT += dt; if (S.resultsT > 1.5) updateButtons(resultButtons(), dt); }
   else if (S.scene === 'countdown') {
     const before = Math.ceil(S.countdown);
@@ -886,7 +918,7 @@ function drawSkeleton() {
 function drawOneSkeleton(body) {
   if (!body.present) return;
   if (S.skeleton) {
-    g.save(); g.lineCap = 'round'; g.strokeStyle = (S.scene === 'menu' || S.scene === 'results') ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.55)'; g.lineWidth = Math.max(4, H * 0.008);
+    g.save(); g.lineCap = 'round'; g.strokeStyle = (S.scene === 'menu' || S.scene === 'level' || S.scene === 'results') ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.55)'; g.lineWidth = Math.max(4, H * 0.008);
     for (const [a, b] of BONES) {
       const p = body.pts[a], q = body.pts[b];
       if (!p || !q || (body.mode === 'camera' && (p.vis < 0.4 || q.vis < 0.4))) continue;
@@ -897,7 +929,7 @@ function drawOneSkeleton(body) {
     g.restore();
   }
   if (S.scene !== 'playing' || !S.game || S.game.showHands !== false) {
-    const uiScene = S.scene === 'menu' || S.scene === 'results' || S.paused;
+    const uiScene = S.scene === 'menu' || S.scene === 'level' || S.scene === 'results' || S.paused;
     const active = uiScene ? new Set(pointerHands().map((x) => x.player + x.name)) : null;
     for (const h of hands().filter((x) => x.player === body.index)) {
       const col = HAND_COLORS[body.index][h.name === 'leftHand' ? 0 : 1];
@@ -993,7 +1025,7 @@ function drawCountdown() {
 function drawResults() {
   g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(0, 0, W, H);
   const r = S.lastResult;
-  bigText(S.game.title, H * 0.12, H * 0.06, 'rgba(255,255,255,0.85)', 700);
+  bigText(S.game.title + (api.levelName ? ' · ' + api.levelName : ''), H * 0.12, H * 0.06, 'rgba(255,255,255,0.85)', 700);
   bigText(r.score ? fmtScore(S.game, r.score) : '—', H * 0.38, H * 0.2, '#fff');
   if (r.isBest) bigText('🏆 NEW BEST!', H * 0.55, H * 0.06, '#ffe66d');
   else if (r.best) bigText('Best ' + fmtScore(S.game, r.best), H * 0.55, H * 0.045, 'rgba(255,255,255,0.75)', 600);
@@ -1037,6 +1069,7 @@ function draw() {
     bigText(S.msg, H * 0.55, H * 0.035, '#fff', 500);
   } else if (S.scene === 'pairing') { drawPairing(); }
   else if (S.scene === 'menu') { drawMenu(); drawSkeleton(); }
+  else if (S.scene === 'level') { drawLevelSelect(); drawSkeleton(); }
   else if (S.game) {
     if (S.scene === 'playing' || S.scene === 'countdown') safe(() => S.game.draw && S.game.draw(api, g, body));
     drawSkeleton();

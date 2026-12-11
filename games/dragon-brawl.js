@@ -2,10 +2,16 @@
 // Punch and kick Grumbolt the dragon before time runs out. He moves around, flies up out of kick range,
 // blocks with his wings, and spits fireballs at you: step aside or duck to dodge. Cartoon violence, no gore.
 (() => {
-const DRAGON_HP = 320;
-const TIME_LIMIT = 90;        // seconds to beat him (the game draws its own clock so the KO animation can finish)
-const HEARTS = 5;
-const PUNCH_SPEED = 2.0;     // hand speed (torso-lengths / second) that counts as a punch
+// Difficulty levels (picked before the game starts). Tune freely.
+//   hp: dragon health · hearts: your lives · time: seconds to beat him · fire: fireball frequency (higher = more often)
+//   speed: how fast he moves/charges · block: how often he blocks · punch: hand speed needed for a punch (lower = easier)
+const LEVELS = [
+  { name: 'Easy',      hp: 220, hearts: 6, time: 90, fire: 0.75, speed: 0.8,  block: 0.6, punch: 1.7, lowFireFrom: 1 },
+  { name: 'Medium',    hp: 320, hearts: 5, time: 90, fire: 1.0,  speed: 1.0,  block: 1.0, punch: 2.0, lowFireFrom: 1 },
+  { name: 'Hard',      hp: 420, hearts: 4, time: 90, fire: 1.3,  speed: 1.25, block: 1.3, punch: 2.0, lowFireFrom: 0 },
+  { name: 'Very hard', hp: 520, hearts: 3, time: 80, fire: 1.65, speed: 1.5,  block: 1.6, punch: 2.2, lowFireFrom: 0 },
+];
+let L = LEVELS[0], DRAGON_HP = L.hp, TIME_LIMIT = L.time, HEARTS = L.hearts, PUNCH_SPEED = L.punch;
 const KICK_SPEED = 2.4;      // knee/ankle speed that counts as a kick
 const HAND_COOLDOWN = 0.22, KICK_COOLDOWN = 0.5;
 const TAUNTS = ['Is that all?', 'Ha! Tickles!', 'Too slow!', 'Missed me!', 'Come on then!'];
@@ -184,21 +190,24 @@ function drawScene(api, g) {
 Arcade.register({
   id: 'dragon-brawl',
   hidden: true,                 // grown-up mode only
+  levels: LEVELS.map((l) => l.name),
   music: 'battle',
   title: 'Dragon Brawl',
   emoji: '🐉',
-  blurb: 'Grown-up mode: punch and kick the dragon before time runs out!',
+  blurb: 'Grown-up mode: punch and kick the dragon before time runs out! 4 levels.',
   howTo: 'Punch hard and fast. Kick when he lands. Step aside or duck to dodge fireballs. Beat him before time runs out!',
   calibrate: true,
   showHands: false,
   showScore: false,
 
   setup(api) {
+    L = LEVELS[api.level] || LEVELS[0];
+    DRAGON_HP = L.hp; TIME_LIMIT = L.time; HEARTS = L.hearts; PUNCH_SPEED = L.punch;
     Object.assign(api.state, {
       dragon: {
         x: api.w / 2, y: api.h * 0.42, kx: 0, size: api.h * 0.2, hp: DRAGON_HP,
         tx: api.w / 2, moveIn: 1.5, air: false, airIn: 6, state: 'fight', t: 0,
-        fireIn: 4, fire: null, hurt: 0, blocking: 0, blockIn: 12, blockHits: 0, say: 'Come fight me!', sayT: 2,
+        fireIn: 4 / L.fire, fire: null, hurt: 0, blocking: 0, blockIn: 12 / L.block, blockHits: 0, say: 'Come fight me!', sayT: 2,
       },
       fireballs: [], sparks: [], cool: {}, hearts: HEARTS, combo: 0, comboT: 0, bestCombo: 0,
       dealt: 0, punches: 0, kicks: 0, dodges: 0, won: false, lost: false, endT: 0, koAt: 0,
@@ -224,8 +233,8 @@ Arcade.register({
 
     // ---- movement: wander left/right, sometimes fly up (out of kick range)
     d.moveIn -= dt;
-    if (d.moveIn <= 0) { d.moveIn = api.rand(1.2, 2.6) / (1 + rage * 0.3); d.tx = api.rand(W * 0.25, W * 0.75); }
-    d.x += (d.tx - d.x) * Math.min(1, dt * (1.2 + rage * 0.6));
+    if (d.moveIn <= 0) { d.moveIn = api.rand(1.2, 2.6) / (1 + rage * 0.3) / L.speed; d.tx = api.rand(W * 0.25, W * 0.75); }
+    d.x += (d.tx - d.x) * Math.min(1, dt * (1.2 + rage * 0.6) * L.speed);
     d.airIn -= dt;
     if (d.airIn <= 0) { d.air = !d.air; d.airIn = d.air ? api.rand(3, 4.5) : api.rand(5, 8); if (!d.air) { d.say = 'Here I come!'; d.sayT = 1; } }
     const ty = d.air ? H * 0.26 : H * 0.44, tsize = d.air ? H * 0.17 : H * 0.22;
@@ -234,24 +243,24 @@ Arcade.register({
 
     // ---- block with wings now and then
     if (d.blocking) { d.blocking -= dt; if (d.blocking <= 0) { d.blocking = 0; d.blockHits = 0; } }
-    else { d.blockIn -= dt; if (d.blockIn <= 0 && !d.fire) { d.blocking = 1.8; d.blockIn = api.rand(9, 14) - rage * 2; d.say = 'Hah! Blocked!'; d.sayT = 1; } }
+    else { d.blockIn -= dt; if (d.blockIn <= 0 && !d.fire) { d.blocking = 1.8; d.blockIn = (api.rand(9, 14) - rage * 2) / L.block; d.say = 'Hah! Blocked!'; d.sayT = 1; } }
 
     // ---- fireballs: charge (telegraphed), then fly at the player
     const targets = api.bodies.filter((b) => b.present);
     d.fireIn -= dt;
     if (!d.fire && !d.blocking && d.fireIn <= 0 && targets.length) {
       const tb = api.pick(targets);
-      const high = rage === 0 || Math.random() < 0.65;           // high = duck or step aside, low = jump or step aside
+      const high = rage < L.lowFireFrom || Math.random() < 0.65;           // high = duck or step aside, low = jump or step aside
       d.fire = { phase: 'charge', t: 0, target: tb.index, tx: tb.shoulderMid.x, high };
-      d.fireIn = api.rand(3.2, 5) - rage * 0.9;
+      d.fireIn = (api.rand(3.2, 5) - rage * 0.9) / L.fire;
       api.tone(110, 0.8, 'sawtooth', 0.08, 220);
     }
     if (d.fire) {
       d.fire.t += dt;
-      if (d.fire.phase === 'charge' && d.fire.t > 0.9 - rage * 0.15) {
+      if (d.fire.phase === 'charge' && d.fire.t > (0.9 - rage * 0.15) / Math.sqrt(L.speed)) {
         const tb = api.bodies[d.fire.target];
         const tyy = d.fire.high ? (tb.shoulderMid ? tb.shoulderMid.y - T(api, tb) * 0.4 : H * 0.3) : (tb.hipMid ? tb.hipMid.y + T(api, tb) * 0.5 : H * 0.8);
-        s.fireballs.push({ x0: d.x + d.kx, y0: d.y - d.size * 0.38, x: d.x, y: d.y, tx: d.fire.tx, ty: tyy, t: 0, dur: 0.75 - rage * 0.1, high: d.fire.high, target: d.fire.target, done: false });
+        s.fireballs.push({ x0: d.x + d.kx, y0: d.y - d.size * 0.38, x: d.x, y: d.y, tx: d.fire.tx, ty: tyy, t: 0, dur: (0.75 - rage * 0.1) / Math.sqrt(L.speed), high: d.fire.high, target: d.fire.target, done: false });
         api.tone(200, 0.4, 'sawtooth', 0.15, 60);
         d.fire = null;
       }
@@ -372,8 +381,8 @@ Arcade.register({
 
   summary(api) {
     const s = api.state;
-    if (s.won) return `Grumbolt knocked out in ${Math.round(s.koAt)}s! ${s.punches} punches, ${s.kicks} kicks, best combo ${s.bestCombo}.`;
-    return `Grumbolt survived with ${Math.ceil(s.dragon.hp)} HP. ${s.punches} punches, ${s.kicks} kicks, ${s.dodges} dodges. Try again!`;
+    if (s.won) return `${L.name}: Grumbolt knocked out in ${Math.round(s.koAt)}s! ${s.punches} punches, ${s.kicks} kicks, best combo ${s.bestCombo}.`;
+    return `${L.name}: Grumbolt survived with ${Math.ceil(s.dragon.hp)} HP. ${s.punches} punches, ${s.kicks} kicks, ${s.dodges} dodges. Try again!`;
   },
 });
 })();
