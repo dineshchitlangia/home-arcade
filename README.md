@@ -117,6 +117,9 @@ Shift makes it both hands, ↑ = jump, ↓ = duck, ← / → = lean, J = jog in 
 **Body gestures:** hover a hand over a button to press it. Hold **both hands above your head for 3 s** to pause during a game.
 If you leave the camera view, the game pauses by itself.
 
+**Camera picture (computer or phone browser):** hidden by default, so you see only the stick figure. Change it with the
+📷 button on the menu (touch, click or hover), the `V` key, or `?video=full|small|off` in the address. The choice is remembered.
+
 ---
 
 ## 3. Add your own game

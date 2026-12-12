@@ -224,6 +224,19 @@ function wantedMusic() {
 }
 
 // ---------------------------------------------------------------- state
+// Camera picture behind the game (webcam mode on a computer/phone): 0 = full background, 1 = small window, 2 = hidden.
+// Hidden by default: the stick figure is enough and the real footage is distracting. Remembered; ?video=full|small|off.
+const VIDEO_MODES = ['Camera: full background', 'Camera: small window', 'Camera: hidden'];
+function loadVideoMode() {
+  const p = new URLSearchParams(location.search).get('video'), m = { full: 0, small: 1, off: 2 };
+  if (p in m) return m[p];
+  try { const v = +localStorage.getItem('homeArcadeVideo'); if (v >= 0 && v <= 2 && localStorage.getItem('homeArcadeVideo') !== null) return v; } catch (e) {}
+  return 2;
+}
+function cycleVideoMode() {
+  S.videoMode = (S.videoMode + 1) % 3; banner(VIDEO_MODES[S.videoMode], 2);
+  try { localStorage.setItem('homeArcadeVideo', S.videoMode); } catch (e) {}
+}
 const games = [];
 // Grown-up games (hidden: true) only show after a parent unlocks them. Unlock lasts until you go back to the menu.
 //   remote/keyboard on the menu: ↑ ↑ ↓ ↓ ← → ← →   ·   click/tap the HOME ARCADE title 5 times   ·   ?grownup=1 (always on)
@@ -238,7 +251,7 @@ function setGrownup(v) {
 }
 const S = {
   scene: 'loading', msg: 'Loading…', game: null, countdown: 0, paused: false, autoPaused: false,
-  videoMode: 0, skeleton: true, debug: false, banner: '', bannerT: 0,
+  videoMode: loadVideoMode(), skeleton: true, debug: false, banner: '', bannerT: 0,
   flash: null, flashT: 0, shakeA: 0, best: loadBest(), lastResult: null, resultsT: 0,
   menuFocus: 0, hover: {}, handsUpT: 0, fps: 0, detFps: 0, error: '',
   lowRes: params.get('quality') === 'low', autoLow: params.get('quality') !== 'sharp', slowT: 0,
@@ -687,7 +700,7 @@ window.addEventListener('keydown', (e) => {
     if (secretKeys.join() === SECRET.join()) { secretKeys = []; setGrownup(!grownup); return; }
   }
   if (k === 'f') { if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); else document.exitFullscreen(); }
-  else if (k === 'v') { S.videoMode = (S.videoMode + 1) % 3; banner(['Camera: full background', 'Camera: small window', 'Camera: hidden'][S.videoMode], 2); }
+  else if (k === 'v') cycleVideoMode();
   else if (k === 's') { S.skeleton = !S.skeleton; }
   else if (k === 'd') { S.debug = !S.debug; }
   else if (k === 'c') { cycleCamera(); }
@@ -813,6 +826,7 @@ function menuButtons() {
   const th = Math.min(tw * 0.95, (H * 0.52 - gap * (rows - 1)) / rows);
   const x0 = (W - (cols * tw + (cols - 1) * gap)) / 2, y0 = H * 0.23;
   const btns = vg.map((gm, i) => ({ id: 'g:' + gm.id, x: x0 + (i % cols) * (tw + gap), y: y0 + Math.floor(i / cols) * (th + gap), w: tw, h: th, game: gm, focus: i === S.menuFocus, onSelect: () => chooseGame(gm) }));
+  if (body.mode === 'camera') btns.push({ id: 'video', x: W * 0.75, y: H * 0.045, w: W * 0.1, h: H * 0.13, icon: ['📷', '🖼️', '🙈'][S.videoMode], label: ['Camera: full', 'Camera: small', 'Camera: off'][S.videoMode], onSelect: cycleVideoMode });
   btns.push({ id: 'music', x: W * 0.87, y: H * 0.045, w: W * 0.1, h: H * 0.13, icon: Music.on ? '🎵' : '🔇', label: Music.on ? 'Music on' : 'Music off', onSelect: () => Music.setOn(!Music.on) });
   return btns;
 }
