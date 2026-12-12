@@ -4,9 +4,9 @@
 (() => {
 const TW = 600, TH = 1000, BALL_R = 12;
 const LEVELS = [
-  { name: 'Easy',   gravity: 1050, balls: 5, save: 8, flip: 100 },
-  { name: 'Medium', gravity: 1350, balls: 3, save: 4, flip: 92 },
-  { name: 'Hard',   gravity: 1650, balls: 3, save: 0, flip: 86 },
+  { name: 'Easy',   gravity: 1050, balls: 2, save: 8, flip: 94 },
+  { name: 'Medium', gravity: 1350, balls: 2, save: 4, flip: 92 },
+  { name: 'Hard',   gravity: 1650, balls: 2, save: 0, flip: 86 },
 ];
 const FLIP_REST = 0.55, FLIP_UP = -0.5, FLIP_SPEED = 20;   // radians, radians/second
 
