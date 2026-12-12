@@ -860,15 +860,15 @@ function chooseGame(def) {
 function levelButtons() {
   const L = S.game.levels, n = L.length, gap = W * 0.025, bw = Math.min((W * 0.84 - gap * (n - 1)) / n, H * 0.42), bh = H * 0.3;
   const x0 = (W - (n * bw + (n - 1) * gap)) / 2;
-  const icons = ['🙂', '😤', '🔥', '💀', '👑', '⚡'];
-  const btns = L.map((name, i) => ({ id: 'lv' + i, x: x0 + i * (bw + gap), y: H * 0.3, w: bw, h: bh, icon: icons[i] || '⭐', label: name + (i === 0 ? ' (default)' : ''), focus: i === S.levelFocus, onSelect: () => startGame(S.game, i) }));
+  const icons = S.game.levelIcons || ['🙂', '😤', '🔥', '💀', '👑', '⚡'];   // games can give their own (e.g. modes)
+  const btns = L.map((name, i) => ({ id: 'lv' + i, x: x0 + i * (bw + gap), y: H * 0.3, w: bw, h: bh, icon: icons[i] || '⭐', label: name + (i === 0 && !S.game.levelIcons ? ' (default)' : ''), focus: i === S.levelFocus, onSelect: () => startGame(S.game, i) }));
   btns.push({ id: 'back', x: W * 0.03, y: H * 0.045, w: W * 0.12, h: H * 0.15, icon: '🏠', label: 'Back', onSelect: goMenu });
   return btns;
 }
 function drawLevelSelect() {
   g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 0, W, H);
   bigText(`${S.game.emoji || ''} ${S.game.title}`, H * 0.1, H * 0.07, '#fff');
-  bigText('Choose difficulty', H * 0.2, H * 0.04, 'rgba(255,255,255,0.8)', 600);
+  bigText(S.game.levelPrompt || 'Choose difficulty', H * 0.2, H * 0.04, 'rgba(255,255,255,0.8)', 600);
   for (const b of levelButtons()) drawButton(b);
 }
 // ---------------------------------------------------------------- ⚙️ Settings (TV), change anything while connected
@@ -1166,7 +1166,9 @@ function drawButton(b, opts = {}) {
     if (best) { g.fillStyle = '#ffe66d'; g.font = U.font(b.h * 0.06, 700); g.fillText('Best ' + fmtScore(b.game, best), b.x + b.w / 2, b.y + b.h * 0.91); }
   } else {
     g.font = U.emojiFont(b.h * 0.32); g.fillText(b.icon || '', b.x + b.w / 2, b.y + b.h * 0.36);
-    g.font = U.font(b.h * 0.15, 800); g.fillText(b.label, b.x + b.w / 2, b.y + b.h * 0.75);
+    let fs = b.h * 0.15; g.font = U.font(fs, 800);
+    const tw = g.measureText(b.label).width; if (tw > b.w * 0.9) { fs *= (b.w * 0.9) / tw; g.font = U.font(fs, 800); }   // long labels shrink to fit
+    g.fillText(b.label, b.x + b.w / 2, b.y + b.h * 0.75);
   }
   g.restore();
 }

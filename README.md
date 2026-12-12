@@ -66,6 +66,7 @@ from webcam mode.
 | 🏎️ Turbo Racer | Hold an invisible steering wheel and turn it. Wheel up at chest = full speed, lower toward your belly = slower, hands down = brake. **Jump for turbo!** Collect coins, dodge animal drivers. | 1 |
 | 🚴 Bike Rush | Jog in place to pedal, lean left/right to steer. **Jump for turbo!** | 1 |
 | 🦆 Duck Hunt | Ducks and geese flap around the sky. Raised hands are crosshairs; punch or push your palm at a bird to knock it out (like Cardio Blast targets): POW! Rocky the raccoon collects your catch. Golden ducks = 5 points. | 1–2 |
+| 🥁 Air Drums | Rainbow xylophone + drum pads (hi-hat, snare, tom, crash) played with moving hands; jump for the bass drum. Free play (90 s) or follow a song: Twinkle Twinkle, Mary Had a Little Lamb, Ode to Joy (the next bar glows; colours show what's next). | 1–2 |
 | 🕳️ Hole in the Wall | A wall with a body-shaped hole slides toward you: match the pose before it arrives (arms up, arms out, one arm up, squat, lean left/right). The hole is sized to you and lines up with your stick figure. Speeds up every 4 walls. Easy / Medium / Hard. | 1 |
 | 🥊 Beat Boxer | Rhythm boxing: punch each glowing pad when its shrinking ring closes, right on the beat (PERFECT / GOOD / MISS, combo up to ×4), and squat under the purple bars. Plays its own drum track. Easy / Medium / Hard (tempo, how busy). | 1 |
 | 🚀 Space Shooter | Your ship follows your hands and fires by itself; punch for a triple blast, jump for a space bomb. Alien waves swoop at you, a mothership every 4th wave. Power-ups: shield, rapid fire, bomb. Easy / Medium / Hard. Keys: ← → X B. | 1 |
@@ -91,7 +92,8 @@ Before each fight you pick a difficulty: **Easy** (default), **Medium**, **Hard*
 and fires faster, blocks more, and you get fewer hearts. Tune the `LEVELS` table at the top of `games/dragon-brawl.js`.
 Unlocking lasts until you go back to the menu, then it hides again. Enter the code again to hide it straight away.
 To hide any game of your own, add `hidden: true` to its `Arcade.register({...})`. To give a game a difficulty screen,
-add `levels: ['Easy', 'Medium', 'Hard']` and read `api.level` (0, 1, 2…) in `setup()`.
+add `levels: ['Easy', 'Medium', 'Hard']` and read `api.level` (0, 1, 2…) in `setup()`. For modes instead of
+difficulty, also add `levelIcons: [...]` and `levelPrompt: '...'` (see Air Drums).
 
 **Sound and music:** every game has its own background music, generated live in the browser (no music files).
 Turn it on or off with the 🎵 button in the menu's top-right corner (hover a raised hand over it) or the `N` key;
