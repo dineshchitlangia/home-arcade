@@ -243,9 +243,48 @@ const games = [];
 const GROWNUP_ALWAYS = new URLSearchParams(location.search).get('grownup') === '1';
 const SECRET = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright'];
 let grownup = GROWNUP_ALWAYS, secretKeys = [], titleTaps = [];
+// ---------------------------------------------------------------- home screen: categories + "Play again"
+// A game joins a category by id here, or by `category: 'moving'` in its Arcade.register({...}).
+// Hidden (grown-up) games always go to 'grownup', which only shows once unlocked. Anything unlisted lands in 'quick'.
+const CATEGORIES = [
+  { id: 'moving', icon: '🏃', name: 'Get Moving', color: '#ff7043', games: ['cardio', 'sprint', 'hurdles', 'hop-duck', 'sky-flyer'] },
+  { id: 'quick', icon: '🎯', name: 'Quick Hits', color: '#ab47bc', games: ['fruit-slash', 'bubble-pop', 'whack-a-mole', 'duck-hunt'] },
+  { id: 'sports', icon: '🏁', name: 'Sports & Racing', color: '#29b6f6', games: ['turbo-racer', 'bike-rush', 'bowling'] },
+  { id: 'arcade', icon: '🕹️', name: 'Arcade', color: '#66bb6a', games: ['brick-smash', 'block-stack', 'maze-muncher', 'pinball'] },
+  { id: 'grownup', icon: '🔓', name: 'Grown-ups', color: '#e53935', games: [] },
+];
+const PAGE_SIZE = 6;
+function categoryOf(gm) {
+  if (gm.hidden) return 'grownup';
+  if (gm.category && CATEGORIES.some((c) => c.id === gm.category)) return gm.category;
+  const c = CATEGORIES.find((c) => c.games.includes(gm.id));
+  return c ? c.id : 'quick';
+}
+function gamesIn(catId) {
+  const c = CATEGORIES.find((x) => x.id === catId), vg = visibleGames().filter((gm) => categoryOf(gm) === catId);
+  const order = c ? c.games : [];
+  return vg.sort((a, b) => (order.indexOf(a.id) + 1 || 99) - (order.indexOf(b.id) + 1 || 99));
+}
+function visibleCategories() { return CATEGORIES.filter((c) => gamesIn(c.id).length); }
+function loadPlays() { try { return JSON.parse(localStorage.getItem('homeArcadePlays') || '{}'); } catch (e) { return {}; } }
+const plays = { count: loadPlays(), last: (() => { try { return localStorage.getItem('homeArcadeLast') || ''; } catch (e) { return ''; } })() };
+function recordPlay(def) {
+  plays.count[def.id] = (plays.count[def.id] || 0) + 1; plays.last = def.id;
+  try { localStorage.setItem('homeArcadePlays', JSON.stringify(plays.count)); localStorage.setItem('homeArcadeLast', def.id); } catch (e) {}
+}
+// last game played first, then the most played; hidden games only while grown-up mode is unlocked
+function recentGames(n = 4) {
+  const vg = visibleGames(), byId = (id) => vg.find((gm) => gm.id === id);
+  const ids = [plays.last, ...Object.keys(plays.count).sort((a, b) => plays.count[b] - plays.count[a])];
+  const out = [];
+  for (const id of ids) { const gm = byId(id); if (gm && !out.includes(gm)) out.push(gm); if (out.length >= n) break; }
+  return out;
+}
+
 function visibleGames() { return games.filter((gm) => !gm.hidden || grownup); }
 function setGrownup(v) {
   grownup = v || GROWNUP_ALWAYS; S.menuFocus = 0; S.hover = {};
+  if (!grownup && S.cat === 'grownup') S.cat = null;
   banner(grownup ? '🔓 Grown-up games unlocked (until you return to the menu)' : '🔒 Grown-up games hidden', 3);
   Sfx.play(grownup ? 'combo' : 'select');
 }
@@ -253,7 +292,7 @@ const S = {
   scene: 'loading', msg: 'Loading…', game: null, countdown: 0, paused: false, autoPaused: false,
   videoMode: loadVideoMode(), skeleton: true, debug: false, banner: '', bannerT: 0,
   flash: null, flashT: 0, shakeA: 0, best: loadBest(), lastResult: null, resultsT: 0,
-  menuFocus: 0, hover: {}, handsUpT: 0, fps: 0, detFps: 0, error: '',
+  menuFocus: 0, cat: null, page: 0, hover: {}, handsUpT: 0, fps: 0, detFps: 0, error: '',
   lowRes: params.get('quality') === 'low', autoLow: params.get('quality') !== 'sharp', slowT: 0,
 };
 function loadBest() { try { return JSON.parse(localStorage.getItem('homeArcadeBest') || '{}'); } catch (e) { return {}; } }
@@ -715,7 +754,7 @@ function soundBlocked() { return !Sfx.ctx || Sfx.ctx.state !== 'running'; }
 
 canvas.addEventListener('mousedown', (e) => {
   Sfx.ensure();
-  if (S.scene === 'menu' && e.clientY < H * 0.16 && Math.abs(e.clientX - W / 2) < W * 0.3) {   // secret: 5 quick taps on the title
+  if (S.scene === 'menu' && e.clientY < H * 0.16 && Math.abs(e.clientX - W / 2) < W * 0.2) {   // secret: 5 quick taps on the title
     const t = performance.now(); titleTaps = [...titleTaps.filter((x) => t - x < 3000), t];
     if (titleTaps.length >= 5) { titleTaps = []; setGrownup(!grownup); }
     return;
@@ -750,14 +789,14 @@ window.addEventListener('keydown', (e) => {
     banner(`Reach ${CONFIG.reach.toFixed(1)}  (higher = smaller arm movements)`, 2);
   }
   else if (k === 'q') { S.lowRes = !S.lowRes; S.autoLow = false; resize(); banner(S.lowRes ? 'Graphics: performance' : 'Graphics: sharp', 2); }
-  else if (k === 'escape' || k === 'backspace') { if (S.scene !== 'pairing' || link.connected) goMenu(); }
+  else if (k === 'escape' || k === 'backspace') { if (S.scene === 'menu' && S.cat) closeCategory(); else if (S.scene !== 'pairing' || link.connected) goMenu(); }
   else if (k === 'p' || (k === ' ' && S.scene === 'playing')) { if (S.scene === 'playing') S.paused = !S.paused; }
   else if (S.scene === 'menu') {
-    const vg = visibleGames();
-    if (/^[1-9]$/.test(k) && vg[+k - 1]) chooseGame(vg[+k - 1]);
-    else if (k === 'arrowright') S.menuFocus = (S.menuFocus + 1) % vg.length;
-    else if (k === 'arrowleft') S.menuFocus = (S.menuFocus - 1 + vg.length) % vg.length;
-    else if ((k === 'enter' || k === ' ') && vg[S.menuFocus]) chooseGame(vg[S.menuFocus]);
+    const nav = menuButtons().filter((b) => b.nav), tiles = nav.filter((b) => (S.cat ? b.game : b.cat));   // home: 1-5 = groups; in a group: 1-6 = games
+    if (/^[1-9]$/.test(k) && tiles[+k - 1]) tiles[+k - 1].onSelect();
+    else if (k === 'arrowright' || k === 'arrowdown') S.menuFocus = (S.menuFocus + 1) % nav.length;
+    else if (k === 'arrowleft' || k === 'arrowup') S.menuFocus = (S.menuFocus - 1 + nav.length) % nav.length;
+    else if ((k === 'enter' || k === ' ') && nav[S.menuFocus]) nav[S.menuFocus].onSelect();
   } else if (S.scene === 'settings') {
     const n = settingItems().length;
     if (k === 'arrowright') S.setFocus = (S.setFocus + 1) % n;
@@ -887,6 +926,7 @@ function startGame(def, level) {
   else if (S.game !== def) api.level = 0;
   api.levelName = def.levels ? def.levels[api.level] || def.levels[0] : '';
   S.game = def; S.scene = 'countdown'; S.countdown = def.calibrate ? 4 : 3; S.paused = false; S.autoPaused = false;
+  recordPlay(def);
   api.state = {}; api.score = 0; api.status = ''; api.elapsed = 0; particles.length = 0; floats.length = 0; S.hover = {};
   safe(() => def.setup && def.setup(api));
   Sfx.play('select');
@@ -906,17 +946,48 @@ function endGame() {
   Sfx.play('end');
 }
 function openSettings() { S.scene = 'settings'; S.setFocus = 0; S.hover = {}; S.hoverLock = null; }
-function goMenu() { if (grownup && !GROWNUP_ALWAYS) { grownup = false; S.menuFocus = 0; } S.scene = 'menu'; S.game = null; S.hover = {}; S.paused = false; }
+function goMenu() { if (grownup && !GROWNUP_ALWAYS) { grownup = false; S.menuFocus = 0; if (S.cat === 'grownup') S.cat = null; } S.scene = 'menu'; S.game = null; S.hover = {}; S.paused = false; }
 
 // hover-to-press buttons (work with hands, mouse click, or keyboard)
+function openCategory(id) { S.cat = id; S.page = 0; S.menuFocus = 0; S.hover = {}; S.hoverLock = null; Sfx.play('select'); }
+function closeCategory() { S.cat = null; S.menuFocus = 0; S.hover = {}; S.hoverLock = null; }
+function flipPage(d) {
+  const pages = Math.ceil(gamesIn(S.cat).length / PAGE_SIZE);
+  S.page = (S.page + d + pages) % pages; S.menuFocus = 0; S.hover = {}; Sfx.play('select');
+}
 function menuButtons() {
-  const vg = visibleGames();
-  const n = vg.length, cols = Math.min(Math.max(n, 1), n > 8 ? 5 : 4), rows = Math.ceil(n / cols);
-  const gap = W * 0.025;
-  const tw = Math.min((W * 0.86 - gap * (cols - 1)) / cols, H * 0.4);
-  const th = Math.min(tw * 0.95, (H * 0.52 - gap * (rows - 1)) / rows);
-  const x0 = (W - (cols * tw + (cols - 1) * gap)) / 2, y0 = H * 0.23;
-  const btns = vg.map((gm, i) => ({ id: 'g:' + gm.id, x: x0 + (i % cols) * (tw + gap), y: y0 + Math.floor(i / cols) * (th + gap), w: tw, h: th, game: gm, focus: i === S.menuFocus, onSelect: () => chooseGame(gm) }));
+  const btns = [];
+  if (S.cat && !gamesIn(S.cat).length) S.cat = null;
+  if (!S.cat) {
+    // ---- home: "Play again" row + big category tiles (everything inside the easy-reach band)
+    const recent = recentGames(4), cats = visibleCategories(), gap = W * 0.025;
+    if (recent.length) {
+      const n = recent.length, tw = Math.min(W * 0.19, (W * 0.84 - gap * (n - 1)) / n), th = H * 0.19;
+      const x0 = (W - (n * tw + (n - 1) * gap)) / 2;
+      recent.forEach((gm, i) => btns.push({ id: 'r:' + gm.id, x: x0 + i * (tw + gap), y: H * 0.23, w: tw, h: th, game: gm, compact: true,
+        ribbon: i === 0 && gm.id === plays.last ? '▶ Play again' : (plays.count[gm.id] || 0) >= 3 ? '⭐ Favourite' : '🕑 Recent', nav: true, onSelect: () => chooseGame(gm) }));
+    }
+    const n = cats.length, tw = Math.min(W * 0.22, (W * 0.9 - gap * (n - 1)) / n), th = recent.length ? H * 0.23 : H * 0.34;
+    const x0 = (W - (n * tw + (n - 1) * gap)) / 2, y = recent.length ? H * 0.46 : H * 0.27;
+    cats.forEach((c, i) => btns.push({ id: 'c:' + c.id, x: x0 + i * (tw + gap), y, w: tw, h: th, cat: c, count: gamesIn(c.id).length, nav: true, onSelect: () => openCategory(c.id) }));
+  } else {
+    // ---- one category: up to 6 big games per page, page arrows when there are more
+    const list = gamesIn(S.cat), pages = Math.ceil(list.length / PAGE_SIZE);
+    S.page = Math.min(S.page || 0, pages - 1);
+    const page = list.slice(S.page * PAGE_SIZE, S.page * PAGE_SIZE + PAGE_SIZE);
+    const cols = Math.min(3, page.length), rows = Math.ceil(page.length / 3), gap = W * 0.025;
+    const tw = Math.min(W * 0.25, H * 0.42), th = Math.min(H * 0.22, rows === 1 ? H * 0.34 : H * 0.22);
+    const x0 = (W - (cols * tw + (cols - 1) * gap)) / 2, y0 = rows === 1 ? H * 0.27 : H * 0.22;
+    btns.push({ id: 'back', x: W * 0.03, y: H * 0.045, w: W * 0.12, h: H * 0.15, icon: '🏠', label: 'Back', nav: true, onSelect: closeCategory });
+    page.forEach((gm, i) => btns.push({ id: 'g:' + gm.id, x: x0 + (i % 3) * (tw + gap), y: y0 + Math.floor(i / 3) * (th + gap), w: tw, h: th, game: gm, nav: true, onSelect: () => chooseGame(gm) }));
+    if (pages > 1) {
+      btns.push({ id: 'prev', x: W * 0.015, y: H * 0.27, w: W * 0.07, h: H * 0.3, icon: '◀', label: '', arrow: true, cycle: true, nav: true, onSelect: () => flipPage(-1) });
+      btns.push({ id: 'next', x: W * 0.915, y: H * 0.27, w: W * 0.07, h: H * 0.3, icon: '▶', label: '', arrow: true, cycle: true, nav: true, onSelect: () => flipPage(1) });
+    }
+  }
+  const nav = btns.filter((b) => b.nav);
+  if (S.menuFocus >= nav.length) S.menuFocus = 0;
+  nav.forEach((b, i) => { b.focus = i === S.menuFocus; });
   btns.push({ id: 'settings', x: W * 0.75, y: H * 0.045, w: W * 0.1, h: H * 0.13, icon: '⚙️', label: 'Settings', onSelect: openSettings });
   btns.push({ id: 'music', x: W * 0.87, y: H * 0.045, w: W * 0.1, h: H * 0.13, icon: Music.on ? '🎵' : '🔇', label: Music.on ? 'Music on' : 'Music off', onSelect: () => Music.setOn(!Music.on) });
   return btns;
@@ -1069,6 +1140,23 @@ function drawButton(b, opts = {}) {
     g.fillText(it.name, b.x + b.w * 0.32, b.y + b.h * 0.3);
     g.font = U.font(b.h * 0.2, 800); g.fillStyle = '#ffe66d'; g.fillText(it.value, b.x + b.w * 0.32, b.y + b.h * 0.54);
     if (it.hint) { g.font = U.font(b.h * 0.085, 500); g.fillStyle = 'rgba(255,255,255,0.6)'; g.fillText(it.hint, b.x + b.w * 0.32, b.y + b.h * 0.78); }
+  } else if (b.cat) {
+    g.save(); U.roundRect(g, b.x, b.y, b.w, b.h, 24); g.clip();
+    const cg = g.createLinearGradient(b.x, b.y, b.x, b.y + b.h); cg.addColorStop(0, b.cat.color + 'cc'); cg.addColorStop(1, b.cat.color + '44');
+    g.fillStyle = cg; g.fillRect(b.x, b.y, b.w, b.h); g.restore();
+    g.font = U.emojiFont(b.h * 0.36); g.fillText(b.cat.icon, b.x + b.w / 2, b.y + b.h * 0.36);
+    g.font = U.font(Math.min(b.h * 0.13, b.w * 0.11), 900); g.fillText(b.cat.name, b.x + b.w / 2, b.y + b.h * 0.7);
+    g.font = U.font(b.h * 0.075, 600); g.fillStyle = 'rgba(255,255,255,0.8)'; g.fillText(`${b.count} game${b.count === 1 ? '' : 's'}`, b.x + b.w / 2, b.y + b.h * 0.86);
+  } else if (b.game && b.compact) {
+    g.font = U.emojiFont(b.h * 0.36); g.fillText(b.game.emoji || '🎮', b.x + b.w / 2, b.y + b.h * 0.4);
+    g.font = U.font(Math.min(b.h * 0.12, b.w * 0.1), 800); g.fillText(b.game.title, b.x + b.w / 2, b.y + b.h * 0.76);
+    if (b.ribbon) {
+      g.font = U.font(b.h * 0.08, 800); const rw = g.measureText(b.ribbon).width + b.h * 0.1;
+      g.fillStyle = b.ribbon.startsWith('▶') ? '#ffe66d' : 'rgba(255,255,255,0.85)'; U.roundRect(g, b.x + b.w / 2 - rw / 2, b.y - b.h * 0.07, rw, b.h * 0.14, b.h * 0.07); g.fill();
+      g.fillStyle = '#1a1036'; g.fillText(b.ribbon, b.x + b.w / 2, b.y);
+    }
+  } else if (b.arrow) {
+    g.font = U.font(b.w * 0.6, 900); g.fillText(b.icon, b.x + b.w / 2, b.y + b.h / 2);
   } else if (b.game) {
     g.font = U.emojiFont(b.h * 0.34); g.fillText(b.game.emoji || '🎮', b.x + b.w / 2, b.y + b.h * 0.3);
     g.font = U.font(b.h * 0.1, 800); g.fillText(b.game.title, b.x + b.w / 2, b.y + b.h * 0.6);
@@ -1103,11 +1191,21 @@ function drawMenu() {
   g.save(); g.textAlign = 'center'; g.textBaseline = 'middle';
   const grd = g.createLinearGradient(W * 0.3, 0, W * 0.7, 0);
   grd.addColorStop(0, '#ff6ec7'); grd.addColorStop(1, '#00e0ff');
-  g.font = U.font(H * 0.085, 900); g.fillStyle = grd; g.fillText('HOME ARCADE', W / 2, H * 0.1);
+  const cat = S.cat && CATEGORIES.find((c) => c.id === S.cat);
+  if (cat) { g.font = U.font(H * 0.075, 900); g.fillStyle = '#fff'; g.fillText(`${cat.icon} ${cat.name}`, W / 2, H * 0.1); }
+  else { g.font = U.font(H * 0.085, 900); g.fillStyle = grd; g.fillText('HOME ARCADE', W / 2, H * 0.1); }
   g.font = U.font(H * 0.03, 500); g.fillStyle = 'rgba(255,255,255,0.8)';
-  g.fillText(body.mode !== 'mouse' ? (body.present ? 'Raise a hand and hold it over a game' : 'Step back until your whole upper body is on screen') : 'Mouse mode: move over a game (or click / press 1-9)', W / 2, H * 0.18);
+  g.fillText(body.mode !== 'mouse' ? (body.present ? (cat ? 'Hold a raised hand over a game to play' : 'Raise a hand and hold it over a tile') : 'Step back until your whole upper body is on screen') : 'Mouse mode: move over a tile (or click / press 1-9)', W / 2, H * 0.18);
   g.restore();
-  for (const b of menuButtons()) drawButton(b);
+  const btns = menuButtons();
+  for (const b of btns) drawButton(b);
+  if (cat) {                                           // page dots
+    const pages = Math.ceil(gamesIn(cat.id).length / PAGE_SIZE);
+    if (pages > 1) for (let i = 0; i < pages; i++) { g.fillStyle = i === S.page ? '#ffe66d' : 'rgba(255,255,255,0.3)'; g.beginPath(); g.arc(W / 2 + (i - (pages - 1) / 2) * H * 0.04, H * 0.74, H * 0.011, 0, Math.PI * 2); g.fill(); }
+  } else if (btns.some((b) => b.compact)) {
+    g.save(); g.font = U.font(H * 0.026, 700); g.fillStyle = 'rgba(255,255,255,0.6)'; g.textAlign = 'center';
+    g.fillText('CHOOSE A GROUP', W / 2, H * 0.445); g.restore();
+  }
   g.save(); g.textAlign = 'center'; g.font = U.font(H * 0.02, 500); g.fillStyle = 'rgba(255,255,255,0.5)';
   g.fillText(body.mode === 'phone' ? `📱 Phone camera · code ${link.code} · T pairing screen · Q graphics · D debug`
     : 'F fullscreen · V camera view · S skeleton · C switch camera · T use phone as camera · M mouse mode · Q graphics · D debug · Esc menu', W / 2, H * 0.965);

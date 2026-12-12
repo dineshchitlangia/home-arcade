@@ -45,6 +45,14 @@ If the phone or TV drops, it reconnects automatically and the game pauses until 
 On the TV, use the remote's arrows and Select on menus, or just hover a hand. The **T** key opens the pairing screen
 from webcam mode.
 
+**Home screen:** games are grouped so the tiles stay big and within easy reach, however many games there are.
+- **Play again** row on top: the last game you played (▶ Play again) plus your most-played ones (⭐ Favourite / 🕑 Recent).
+  Hidden grown-up games never show there unless grown-up mode is unlocked.
+- **Groups:** 🏃 Get Moving · 🎯 Quick Hits · 🏁 Sports & Racing · 🕹️ Arcade (+ 🔓 Grown-ups once unlocked). Hover a group to
+  open it; up to 6 big games per page, with big ◀ ▶ arrows at the sides when there are more (hover once per page turn).
+  🏠 Back (or Esc / Back on the remote) returns to the groups; after a game you come back to the same group.
+- Remote / keyboard: arrows move, OK/Enter picks; number keys pick a group on the home screen, or a game inside a group.
+
 **Included games**
 
 | Game | How you play | Players |
@@ -134,12 +142,13 @@ If you leave the camera view, the game pauses by itself.
 ## 3. Add your own game
 
 1. Copy `games/bubble-pop.js` to `games/my-game.js`. Comments at the top of that file explain the whole API.
-2. Change `id`, `title`, `emoji`, and write your `setup` / `update` / `draw`.
+2. Change `id`, `title`, `emoji`, add `category: 'moving'` (or `'quick'`, `'sports'`, `'arcade'`), and write your
+   `setup` / `update` / `draw`. Without a category it goes into Quick Hits. Groups are listed in `CATEGORIES` in `engine.js`.
 3. Add one line to `index.html`:
    ```html
    <script src="games/my-game.js"></script>
    ```
-4. Reload. The game appears on the menu and keeps its own high score.
+4. Reload. The game appears in its group and keeps its own high score.
 
 The smallest possible game:
 
