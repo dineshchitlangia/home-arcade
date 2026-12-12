@@ -28,12 +28,15 @@ The pages must be on an **https://** address, because phones only allow camera a
 A QR code and a 4-letter code appear. **The code stays the same**, so you only pair once.
 
 **On the phone (Chrome):** scan the QR code, or open `https://<your-address>/phone.html` and type the code.
-- Pick **Back camera** (much better than the front one), then tap **Connect to TV**.
+- Tap **Connect to TV**. It uses the back camera, which is much sharper than the front one.
 - Allow camera access, then lean the phone **sideways** under the TV, facing the room.
   Any orientation works: it detects which way is up from your body. If the figure on the TV looks sideways, tap **Rotate**.
 - Keep the phone plugged in. **Dim screen** turns the display black while tracking continues.
-- **2 players:** choose it on the phone before connecting. Both players' hands work in Fruit Slash, Bubble Pop and the
-  Cardio hand targets. Jump/duck and knee moves follow player 1.
+- **⚙️ Settings on the TV menu:** change **Players** (1 or 2), **Arm reach**, **Jogging effort**, **Phone camera**
+  (back/front), **Tracking** (fast/accurate) and **Music** at any time while connected. There's no need to disconnect.
+  Phone settings are sent to the phone and applied live, and everything is remembered next time.
+  With 2 players, both players' hands work in Fruit Slash, Bubble Pop and the Cardio hand targets; jump/duck and knee
+  moves follow player 1.
 
 **How it connects:** the free public PeerJS server introduces the phone and TV to each other.
 After that, pose data (about 1 KB per frame, never video) goes **directly** between them over your Wi-Fi using WebRTC.
@@ -169,12 +172,12 @@ At the top of `engine.js`, in `CONFIG`:
 - `smoothing`: how hard small tracking jitters are smoothed (lower = steadier). Real, fast movements always pass straight through.
 - **Reach / auto-framing:** the view zooms and centres on whoever is playing, so a comfortable arm stretch reaches the
   screen edges whether it's an adult at 10 ft or a 6-year-old. If reaching still feels hard (or too twitchy), set
-  **Arm reach** on the phone (Normal / Easier / Easiest), add `&reach=1.3` to the TV address, or press `[` / `]`
+  **Arm reach** in ⚙️ Settings (Normal / Easier / Easiest), add `&reach=1.3` to the TV address, or press `[` / `]`
   on a keyboard. Add `&frame=0` to turn auto-framing off.
 - `hoverSelectTime`: how long to hold a hand over a button to press it.
 - **Jogging** (Sprint, Hurdles, Bike Rush) counts *steps*: each time your legs swap (or your arms, if your legs
   are out of view). An easy jog of about 2 steps a second is already fast; standing still never moves the runner.
-  For smaller steps, set **Jogging effort** on the phone (Normal / Easier / Easiest), add `&run=1.5` to the TV
+  For smaller steps, set **Jogging effort** in ⚙️ Settings (Normal / Easier / Easiest), add `&run=1.5` to the TV
   address, or change `runSensitivity` (higher = smaller steps count).
 - `model`: `'lite'` (fast) or `'full'` (more accurate, needs a faster machine). You can also add `?model=full` to the URL.
 

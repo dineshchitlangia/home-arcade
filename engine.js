@@ -23,7 +23,7 @@ const CONFIG = {
   duckThreshold: 0.35,     // shoulders must drop this fraction of torso length to count as a duck
   absentPauseAfter: 1.2,   // auto-pause when nobody is visible for this many seconds
   runSensitivity: +(params.get('run') || storedNum('homeArcadeRun', 1)),   // jogging: >1 = smaller steps count
-  players: +(params.get('players') || 1),   // webcam mode: how many people to track (1 or 2). Phone mode: set on the phone.
+  players: +(params.get('players') || storedNum('homeArcadePlayers', 1)),   // how many people to track (1 or 2); change it in ⚙️ Settings
   // Phone-camera pairing. The public PeerJS server is only used for the handshake;
   // pose data then flows phone -> TV directly over your Wi-Fi.
   codePrefix: 'home-arcade-v1-',
@@ -218,7 +218,7 @@ const Music = {
   },
 };
 function wantedMusic() {
-  if (S.scene === 'menu' || S.scene === 'pairing' || S.scene === 'level') return 'menu';
+  if (S.scene === 'menu' || S.scene === 'pairing' || S.scene === 'level' || S.scene === 'settings') return 'menu';
   if ((S.scene === 'countdown' || S.scene === 'playing') && S.game) return S.game.music || 'arcade';
   return null;   // results: let the end jingle play
 }
@@ -572,10 +572,44 @@ function connectPeer() {
     else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) { link.status = 'offline'; link.info = 'Cannot reach the pairing server — check internet. Retrying…'; scheduleReconnect(5000); }
   });
 }
+// ---------------------------------------------------------------- settings sent to the phone
+// The data channel is unreliable (no retransmits), so each change is resent until the phone reports it back.
+function sendPhoneSetting(key, value) {
+  link.pending = link.pending || {}; link.pending[key] = { value, tries: 0 };
+  flushPhoneSettings();
+}
+function flushPhoneSettings() {
+  clearTimeout(link.pendingTimer);
+  const p = link.pending || {}, keys = Object.keys(p);
+  if (!keys.length || !link.connected || !link.conn) return;
+  const msg = { type: 'set' };
+  for (const k of keys) { msg[k] = p[k].value; if (++p[k].tries > 8) delete p[k]; }
+  try { link.conn.send(JSON.stringify(msg)); } catch (e) {}
+  link.pendingTimer = setTimeout(flushPhoneSettings, 1200);
+}
+function settleSettings() {
+  const p = link.pending || {}, ps = link.phoneState || {};
+  for (const k of Object.keys(p)) if (String(ps[k]) === String(p[k].value)) delete p[k];
+}
+function phoneValue(key) {   // what the TV shows: the pending value while it's being applied, else what the phone reported
+  const p = link.pending && link.pending[key];
+  return p ? p.value : link.phoneState ? link.phoneState[key] : undefined;
+}
+
 function onPhoneData(data) {
   if (typeof data === 'string') {
     try {
       const m = JSON.parse(data);
+      if (m.type === 'hello' || m.type === 'state') {
+        // phone reports its own settings (players, camera, tracking model); older phone pages only send reach/run
+        if (m.players || m.model || m.facing) link.phoneState = { players: +m.players || 1, model: m.model || 'lite', facing: m.facing || 'environment' };
+        if (m.type === 'hello') {
+          link.pending = {};
+          // the TV's ⚙️ Settings own the player count: push it to the phone if it differs
+          if (link.phoneState && link.phoneState.players !== CONFIG.players) sendPhoneSetting('players', CONFIG.players);
+        }
+        settleSettings();
+      }
       if (m.type === 'hello') {
         link.info = m.device || '';
         if (m.reach && !params.get('reach')) { CONFIG.reach = U.clamp(+m.reach, 0.5, 2.5); try { localStorage.setItem('homeArcadeReach', CONFIG.reach); } catch (e) {} }
@@ -724,6 +758,13 @@ window.addEventListener('keydown', (e) => {
     else if (k === 'arrowright') S.menuFocus = (S.menuFocus + 1) % vg.length;
     else if (k === 'arrowleft') S.menuFocus = (S.menuFocus - 1 + vg.length) % vg.length;
     else if ((k === 'enter' || k === ' ') && vg[S.menuFocus]) chooseGame(vg[S.menuFocus]);
+  } else if (S.scene === 'settings') {
+    const n = settingItems().length;
+    if (k === 'arrowright') S.setFocus = (S.setFocus + 1) % n;
+    else if (k === 'arrowleft') S.setFocus = (S.setFocus - 1 + n) % n;
+    else if (k === 'arrowdown') S.setFocus = Math.min(n - 1, S.setFocus + 3);
+    else if (k === 'arrowup') S.setFocus = Math.max(0, S.setFocus - 3);
+    else if (k === 'enter' || k === ' ') { const b = settingsButtons()[S.setFocus]; if (b) { Sfx.play('select'); b.onSelect(); } }
   } else if (S.scene === 'level') {
     const n = S.game.levels.length;
     if (/^[1-9]$/.test(k) && +k <= n) startGame(S.game, +k - 1);
@@ -791,6 +832,55 @@ function drawLevelSelect() {
   bigText('Choose difficulty', H * 0.2, H * 0.04, 'rgba(255,255,255,0.8)', 600);
   for (const b of levelButtons()) drawButton(b);
 }
+// ---------------------------------------------------------------- ⚙️ Settings (TV), change anything while connected
+function storeNum(key, v) { try { localStorage.setItem(key, v); } catch (e) {} }
+const EASE = [[1, 'Normal'], [1.3, 'Easier'], [1.6, 'Easiest']], JOG = [[1, 'Normal'], [1.4, 'Easier'], [1.8, 'Easiest']];
+function nextOf(list, cur) { const i = list.findIndex(([v]) => Math.abs(v - cur) < 0.05); return list[(i + 1) % list.length]; }
+function labelOf(list, cur) { const f = list.find(([v]) => Math.abs(v - cur) < 0.05); return f ? f[1] : cur.toFixed(1); }
+function settingItems() {
+  const phone = body.mode === 'phone' && link.connected;
+  const items = [
+    { id: 'players', icon: CONFIG.players === 2 ? '👥' : '🧍', name: 'Players', value: CONFIG.players === 2 ? '2 players' : '1 player',
+      next() {
+        CONFIG.players = CONFIG.players === 2 ? 1 : 2; storeNum('homeArcadePlayers', CONFIG.players);
+        if (link.connected) sendPhoneSetting('players', CONFIG.players);
+        if (tracker.landmarker) tracker.landmarker.setOptions({ numPoses: CONFIG.players }).catch(() => {});
+      } },
+    { id: 'reach', icon: '💪', name: 'Arm reach', value: labelOf(EASE, CONFIG.reach), hint: 'Easier = smaller arm moves (kids)',
+      next() { CONFIG.reach = nextOf(EASE, CONFIG.reach)[0]; storeNum('homeArcadeReach', CONFIG.reach); } },
+    { id: 'jog', icon: '🏃', name: 'Jogging effort', value: labelOf(JOG, CONFIG.runSensitivity), hint: 'Easier = small steps count',
+      next() { CONFIG.runSensitivity = nextOf(JOG, CONFIG.runSensitivity)[0]; storeNum('homeArcadeRun', CONFIG.runSensitivity); } },
+  ];
+  if (phone) {
+    const facing = phoneValue('facing') || 'environment', model = phoneValue('model') || 'lite';
+    items.push(
+      { id: 'facing', icon: '📱', name: 'Phone camera', value: facing === 'user' ? 'Front' : 'Back', hint: link.phoneState ? 'Back camera is sharper' : 'Update the phone page to change this',
+        next() { if (link.phoneState) sendPhoneSetting('facing', facing === 'user' ? 'environment' : 'user'); } },
+      { id: 'model', icon: '🎯', name: 'Tracking', value: model === 'full' ? 'Accurate' : 'Fast', hint: 'Accurate needs a newer phone',
+        next() { if (link.phoneState) sendPhoneSetting('model', model === 'full' ? 'lite' : 'full'); } });
+  } else if (body.mode === 'camera') {
+    items.push({ id: 'video', icon: ['📷', '🖼️', '🙈'][S.videoMode], name: 'Camera picture', value: ['Full', 'Small', 'Off'][S.videoMode], next: cycleVideoMode });
+  }
+  items.push({ id: 'music', icon: Music.on ? '🎵' : '🔇', name: 'Music', value: Music.on ? 'On' : 'Off', next: () => Music.setOn(!Music.on) });
+  return items;
+}
+function settingsButtons() {
+  const items = settingItems(), n = items.length, cols = 3, rows = Math.ceil(n / cols), gap = W * 0.025;
+  const tw = Math.min((W * 0.8 - gap * (cols - 1)) / cols, H * 0.42), th = Math.min(H * 0.21, (H * 0.5 - gap * (rows - 1)) / rows);
+  const x0 = (W - (cols * tw + (cols - 1) * gap)) / 2, y0 = H * 0.2;
+  const btns = items.map((it, i) => ({ id: 'set:' + it.id, x: x0 + (i % cols) * (tw + gap), y: y0 + Math.floor(i / cols) * (th + gap), w: tw, h: th,
+    setting: it, cycle: true, focus: i === S.setFocus, onSelect: () => { it.next(); banner(`${it.name}: ${settingItems().find((x) => x.id === it.id).value}`, 1.5); } }));
+  btns.push({ id: 'back', x: W * 0.03, y: H * 0.045, w: W * 0.12, h: H * 0.15, icon: '🏠', label: 'Done', onSelect: goMenu });
+  return btns;
+}
+function drawSettings() {
+  g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 0, W, H);
+  bigText('⚙️ Settings', H * 0.1, H * 0.07, '#fff');
+  bigText('Hover a setting to change it · move away and back to change again', H * 0.165, H * 0.028, 'rgba(255,255,255,0.7)', 500);
+  for (const b of settingsButtons()) drawButton(b);
+  const pend = link.pending && Object.keys(link.pending).length;
+  if (body.mode === 'phone') bigText(link.connected ? (pend ? '📱 Sending to phone…' : `📱 Phone connected${link.info ? ' · ' + link.info : ''}`) : '📱 Phone not connected', H * 0.8, H * 0.03, pend ? '#ffe66d' : 'rgba(255,255,255,0.75)', 600);
+}
 function bestKey(def, level) { return def.levels && level ? `${def.id}:${level}` : def.id; }
 function startGame(def, level) {
   if (level != null) api.level = level;
@@ -815,6 +905,7 @@ function endGame() {
   S.scene = 'results'; S.resultsT = 0; S.hover = {};
   Sfx.play('end');
 }
+function openSettings() { S.scene = 'settings'; S.setFocus = 0; S.hover = {}; S.hoverLock = null; }
 function goMenu() { if (grownup && !GROWNUP_ALWAYS) { grownup = false; S.menuFocus = 0; } S.scene = 'menu'; S.game = null; S.hover = {}; S.paused = false; }
 
 // hover-to-press buttons (work with hands, mouse click, or keyboard)
@@ -826,7 +917,7 @@ function menuButtons() {
   const th = Math.min(tw * 0.95, (H * 0.52 - gap * (rows - 1)) / rows);
   const x0 = (W - (cols * tw + (cols - 1) * gap)) / 2, y0 = H * 0.23;
   const btns = vg.map((gm, i) => ({ id: 'g:' + gm.id, x: x0 + (i % cols) * (tw + gap), y: y0 + Math.floor(i / cols) * (th + gap), w: tw, h: th, game: gm, focus: i === S.menuFocus, onSelect: () => chooseGame(gm) }));
-  if (body.mode === 'camera') btns.push({ id: 'video', x: W * 0.75, y: H * 0.045, w: W * 0.1, h: H * 0.13, icon: ['📷', '🖼️', '🙈'][S.videoMode], label: ['Camera: full', 'Camera: small', 'Camera: off'][S.videoMode], onSelect: cycleVideoMode });
+  btns.push({ id: 'settings', x: W * 0.75, y: H * 0.045, w: W * 0.1, h: H * 0.13, icon: '⚙️', label: 'Settings', onSelect: openSettings });
   btns.push({ id: 'music', x: W * 0.87, y: H * 0.045, w: W * 0.1, h: H * 0.13, icon: Music.on ? '🎵' : '🔇', label: Music.on ? 'Music on' : 'Music off', onSelect: () => Music.setOn(!Music.on) });
   return btns;
 }
@@ -848,6 +939,7 @@ function currentButtons() {
   if (S.scene === 'menu') return menuButtons();
   if (S.scene === 'results') return resultButtons();
   if (S.scene === 'level') return levelButtons();
+  if (S.scene === 'settings') return settingsButtons();
   if (S.scene === 'playing' && S.paused) return pauseButtons();
   return [];
 }
@@ -864,9 +956,10 @@ function updateButtons(btns, dt) {
   const hs = pointerHands();
   for (const b of btns) {
     const over = hs.some((p) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
+    if (S.hoverLock === b.id) { if (!over) S.hoverLock = null; continue; }   // settings: move away before changing again
     const v = S.hover[b.id] || 0;
     S.hover[b.id] = over ? v + dt / CONFIG.hoverSelectTime : Math.max(0, v - dt * 2);
-    if (S.hover[b.id] >= 1) { S.hover = {}; Sfx.play('select'); b.onSelect(); return; }
+    if (S.hover[b.id] >= 1) { S.hover = {}; if (b.cycle) S.hoverLock = b.id; Sfx.play('select'); b.onSelect(); return; }
   }
 }
 
@@ -883,6 +976,7 @@ function update(dt) {
 
   if (S.scene === 'menu') updateButtons(menuButtons(), dt);
   else if (S.scene === 'level') updateButtons(levelButtons(), dt);
+  else if (S.scene === 'settings') updateButtons(settingsButtons(), dt);
   else if (S.scene === 'results') { S.resultsT += dt; if (S.resultsT > 1.5) updateButtons(resultButtons(), dt); }
   else if (S.scene === 'countdown') {
     const before = Math.ceil(S.countdown);
@@ -932,7 +1026,7 @@ function drawSkeleton() {
 function drawOneSkeleton(body) {
   if (!body.present) return;
   if (S.skeleton) {
-    g.save(); g.lineCap = 'round'; g.strokeStyle = (S.scene === 'menu' || S.scene === 'level' || S.scene === 'results') ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.55)'; g.lineWidth = Math.max(4, H * 0.008);
+    g.save(); g.lineCap = 'round'; g.strokeStyle = (S.scene === 'menu' || S.scene === 'level' || S.scene === 'settings' || S.scene === 'results') ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.55)'; g.lineWidth = Math.max(4, H * 0.008);
     for (const [a, b] of BONES) {
       const p = body.pts[a], q = body.pts[b];
       if (!p || !q || (body.mode === 'camera' && (p.vis < 0.4 || q.vis < 0.4))) continue;
@@ -943,7 +1037,7 @@ function drawOneSkeleton(body) {
     g.restore();
   }
   if (S.scene !== 'playing' || !S.game || S.game.showHands !== false) {
-    const uiScene = S.scene === 'menu' || S.scene === 'level' || S.scene === 'results' || S.paused;
+    const uiScene = S.scene === 'menu' || S.scene === 'level' || S.scene === 'settings' || S.scene === 'results' || S.paused;
     const active = uiScene ? new Set(pointerHands().map((x) => x.player + x.name)) : null;
     for (const h of hands().filter((x) => x.player === body.index)) {
       const col = HAND_COLORS[body.index][h.name === 'leftHand' ? 0 : 1];
@@ -968,7 +1062,14 @@ function drawButton(b, opts = {}) {
     g.fillStyle = 'rgba(0,220,255,0.35)'; g.fillRect(b.x, b.y + b.h * (1 - prog), b.w, b.h * prog); g.restore();
   }
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
-  if (b.game) {
+  if (b.setting) {
+    const it = b.setting;
+    g.font = U.emojiFont(b.h * 0.28); g.fillText(it.icon, b.x + b.w * 0.17, b.y + b.h * 0.45);
+    g.textAlign = 'left'; g.font = U.font(b.h * 0.13, 600); g.fillStyle = 'rgba(255,255,255,0.75)';
+    g.fillText(it.name, b.x + b.w * 0.32, b.y + b.h * 0.3);
+    g.font = U.font(b.h * 0.2, 800); g.fillStyle = '#ffe66d'; g.fillText(it.value, b.x + b.w * 0.32, b.y + b.h * 0.54);
+    if (it.hint) { g.font = U.font(b.h * 0.085, 500); g.fillStyle = 'rgba(255,255,255,0.6)'; g.fillText(it.hint, b.x + b.w * 0.32, b.y + b.h * 0.78); }
+  } else if (b.game) {
     g.font = U.emojiFont(b.h * 0.34); g.fillText(b.game.emoji || '🎮', b.x + b.w / 2, b.y + b.h * 0.3);
     g.font = U.font(b.h * 0.1, 800); g.fillText(b.game.title, b.x + b.w / 2, b.y + b.h * 0.6);
     g.font = U.font(b.h * 0.055, 500); g.fillStyle = 'rgba(255,255,255,0.75)';
@@ -1084,6 +1185,7 @@ function draw() {
   } else if (S.scene === 'pairing') { drawPairing(); }
   else if (S.scene === 'menu') { drawMenu(); drawSkeleton(); }
   else if (S.scene === 'level') { drawLevelSelect(); drawSkeleton(); }
+  else if (S.scene === 'settings') { drawSettings(); drawSkeleton(); }
   else if (S.game) {
     if (S.scene === 'playing' || S.scene === 'countdown') safe(() => S.game.draw && S.game.draw(api, g, body));
     drawSkeleton();

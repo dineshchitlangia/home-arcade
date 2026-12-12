@@ -1,6 +1,8 @@
 /* Home Arcade — phone camera page.
    Runs MediaPipe Pose on the phone and streams only the joint positions to the TV over WebRTC.
-   Protocol (binary Float32Array): [1, aspect(w/h), nPoses, nPoses x 33 x (x, y, visibility)] */
+   Protocol (binary Float32Array): [1, aspect(w/h), nPoses, nPoses x 33 x (x, y, visibility)]
+   Settings live on the TV (⚙️ Settings). The TV sends {type:'set', players|facing|model}; the phone applies it
+   live and answers {type:'state', players, facing, model}. */
 (() => {
 'use strict';
 const params = new URLSearchParams(location.search);
@@ -18,15 +20,8 @@ const $ = (id) => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('ha_' + k) || d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('ha_' + k, v); } catch (e) {} } };
 
 // ---------------------------------------------------------------- setup screen
-const settings = { facing: store.get('facing', 'environment'), players: store.get('players', '1'), model: store.get('model', 'lite'), reach: store.get('reach', '1'), jog: store.get('jog', '1') };
-function bindSeg(id, key) {
-  const seg = $(id);
-  for (const b of seg.querySelectorAll('button')) {
-    b.classList.toggle('on', b.dataset.v === settings[key]);
-    b.onclick = () => { settings[key] = b.dataset.v; store.set(key, b.dataset.v); for (const x of seg.querySelectorAll('button')) x.classList.toggle('on', x === b); };
-  }
-}
-bindSeg('camSeg', 'facing'); bindSeg('plSeg', 'players'); bindSeg('mdSeg', 'model'); bindSeg('rcSeg', 'reach'); bindSeg('jgSeg', 'jog');
+// remembered from the last time the TV changed them
+const settings = { facing: store.get('facing', 'environment'), players: store.get('players', '1'), model: store.get('model', 'lite') };
 const codeIn = $('code');
 codeIn.value = (location.hash.replace('#', '') || store.get('code', '')).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 codeIn.oninput = () => { codeIn.value = codeIn.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); };
@@ -68,12 +63,40 @@ async function startCamera() {
   video.srcObject = stream; await video.play();
 }
 async function loadModel() {
+  const old = st.landmarker;
   const vision = await import(`${MP_BASE}/vision_bundle.mjs`);
   const fileset = await vision.FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
   const opts = (delegate) => ({ baseOptions: { modelAssetPath: MODEL_URLS[settings.model] || MODEL_URLS.lite, delegate }, runningMode: 'VIDEO', numPoses: +settings.players,
     minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
   try { st.landmarker = await vision.PoseLandmarker.createFromOptions(fileset, opts('GPU')); }
   catch (e) { console.warn('GPU failed, using CPU', e); st.landmarker = await vision.PoseLandmarker.createFromOptions(fileset, opts('CPU')); }
+  if (old && old !== st.landmarker) { try { old.close(); } catch (e) {} }
+}
+
+// ---------------------------------------------------------------- settings from the TV
+function sendState() {
+  if (!st.conn || !st.conn.open) return;
+  try { st.conn.send(JSON.stringify({ type: 'state', players: +settings.players, facing: settings.facing, model: settings.model })); } catch (e) {}
+}
+let applying = Promise.resolve();
+function onTvMessage(data) {
+  if (typeof data !== 'string') return;
+  let m; try { m = JSON.parse(data); } catch (e) { return; }
+  if (m.type !== 'set') return;
+  applying = applying.then(async () => {
+    if (m.players && String(m.players) !== settings.players) {
+      settings.players = String(m.players === 2 || m.players === '2' ? 2 : 1); store.set('players', settings.players);
+      if (st.landmarker) { try { await st.landmarker.setOptions({ numPoses: +settings.players }); } catch (e) { await loadModel(); } }
+    }
+    if (m.facing && m.facing !== settings.facing) {
+      settings.facing = m.facing === 'user' ? 'user' : 'environment'; store.set('facing', settings.facing);
+      if (!FAKE) { setStatus('Switching camera…'); try { await startCamera(); } catch (e) { setStatus('Could not switch camera: ' + e.message, 'warn'); } }
+    }
+    if (m.model && m.model !== settings.model) {
+      settings.model = m.model === 'full' ? 'full' : 'lite'; store.set('model', settings.model);
+      if (!FAKE) { setStatus('Loading ' + (settings.model === 'full' ? 'accurate' : 'fast') + ' tracking…'); try { await loadModel(); } catch (e) { setStatus('Could not load tracking: ' + e.message, 'warn'); } }
+    }
+  }).catch((e) => console.warn(e)).then(sendState);
 }
 
 // ---------------------------------------------------------------- connection
@@ -105,7 +128,7 @@ function dial() {
   const timeout = setTimeout(() => { if (!st.connected && st.conn === conn) { try { conn.close(); } catch (e) {} st.retry = setTimeout(retryConnect, 1000); } }, 8000);
   conn.on('open', () => {
     clearTimeout(timeout); st.connected = true;
-    conn.send(JSON.stringify({ type: 'hello', reach: +settings.reach, run: +settings.jog, device: navigator.userAgent.match(/\(([^)]+)\)/)?.[1] || 'phone' }));
+    conn.send(JSON.stringify({ type: 'hello', players: +settings.players, facing: settings.facing, model: settings.model, device: navigator.userAgent.match(/\(([^)]+)\)/)?.[1] || 'phone' }));
     setStatus(`Connected to TV ${st.code}`, 'ok');
   });
   const lost = () => {
@@ -114,6 +137,7 @@ function dial() {
     if (st.running) { setStatus('TV connection lost — reconnecting…', 'warn'); st.retry = setTimeout(retryConnect, 2000); }
   };
   conn.on('close', lost); conn.on('error', lost);
+  conn.on('data', onTvMessage);
 }
 
 // ---------------------------------------------------------------- tracking loop
@@ -222,6 +246,7 @@ $('rotBtn').onclick = () => {
 $('flipBtn').onclick = async () => {
   settings.facing = settings.facing === 'environment' ? 'user' : 'environment'; store.set('facing', settings.facing);
   try { await startCamera(); } catch (e) { setStatus('Could not switch camera: ' + e.message, 'warn'); }
+  sendState();
 };
 $('dimBtn').onclick = () => { st.dim = true; $('dim').style.display = 'flex'; video.style.visibility = 'hidden'; oc.clearRect(0, 0, ov.width, ov.height); };
 $('dim').onclick = () => { st.dim = false; $('dim').style.display = 'none'; video.style.visibility = 'visible'; };
